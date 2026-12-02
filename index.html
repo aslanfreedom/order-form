@@ -23,12 +23,22 @@
   button { padding: 12px; font-size: 16px; border: 0; border-radius: 8px; cursor: pointer; }
   .big { width: 100%; background: #1f6b35; color: #fff; font-size: 18px; padding: 14px; }
   .big:disabled { background: #9aa79d; }
-  .cam { background: #e7efe8; color: #1f6b35; width: 100%; font-size: 18px; padding: 14px; }
+  .cam { display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%; min-height: 104px;
+         background: #1f6b35; color: #fff; border-radius: 16px; padding: 16px; box-shadow: 0 4px 12px rgba(31,107,53,.35); }
+  .cam:active { transform: scale(.98); background: #185a2c; }
+  .cam span { display: flex; flex-direction: column; text-align: left; }
+  .cam b { font-size: 22px; } .cam small { font-size: 13px; opacity: .85; margin-top: 2px; }
+  .lib { width: 100%; background: none; color: #1f6b35; font-size: 14px; padding: 10px; text-decoration: underline; }
+  .opts { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .opt { display: flex; align-items: center; gap: 10px; text-align: left; background: #fff; border: 1.5px solid #c8cfc8; border-radius: 10px; padding: 10px 12px; font-size: 15px; }
+  .opt.on { border-color: #1f6b35; background: #e9f3eb; }
+  .opt i { font-style: normal; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #9aa79d; flex: none; }
+  .opt.on i { border-color: #1f6b35; background: radial-gradient(#1f6b35 45%, transparent 50%); }
+  .opt .t { font-size: 12px; color: #667; }
   .seg { display: flex; border: 1px solid #1f6b35; border-radius: 8px; overflow: hidden; }
   .seg button { flex: 1; border-radius: 0; background: #fff; color: #1f6b35; padding: 10px; }
   .seg button.on { background: #1f6b35; color: #fff; }
-  #split { margin-top: 8px; font-family: ui-monospace, monospace; font-size: 15px; white-space: pre; }
-  #split.bad { color: #d33; }
+  #split.bad { color: #d33; margin-top: 8px; }
   #msg { min-height: 20px; margin: 8px 0; font-size: 14px; }
   #preview { width: 100%; max-height: 160px; object-fit: contain; margin-top: 8px; display: none; border-radius: 8px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -62,7 +72,12 @@
 <div id="main">
 <div class="card">
   <input type="file" id="file" accept="image/*" capture="environment" hidden>
-  <button class="cam" id="camBtn">📷 ถ่ายรูปใบขน</button>
+  <input type="file" id="fileLib" accept="image/*" hidden>
+  <button class="cam" id="camBtn">
+    <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.4-2h6.6l1.4 2h1.8A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.6"/></svg>
+    <span><b>ถ่ายรูปใบขน</b><small>แตะเพื่อเปิดกล้อง</small></span>
+  </button>
+  <button class="lib" id="libBtn">หรือเลือกรูปจากเครื่อง</button>
   <img id="preview" alt="">
   <div id="msg"></div>
 
@@ -127,6 +142,35 @@ function splitTotal(total, type) {
 }
 function withAmt(l) { l.amt = l.units * l.price; return l; }
 
+// Every valid way to split a total, preferred first (the first one equals splitTotal's answer).
+function splitOptions(total, type, max) {
+  total = Math.round(Number(total)); max = max || 4;
+  var out = [];
+  if (!(total > 0)) return out;
+  if (type === 'IMP') {
+    for (var b = Math.floor(total / 70); b >= 0 && out.length < max; b--) {
+      var r = total - 70 * b;
+      if (r % 5 !== 0) continue;
+      var ls = [];
+      if (r > 0) ls.push({ mai: '11', sub: '01', units: r / 5, price: 5 });
+      if (b > 0) ls.push({ mai: '11', sub: '02', units: b, price: 70 });
+      out.push(ls.map(withAmt));
+    }
+  } else {
+    [500, 300].forEach(function (P) {
+      for (var c = Math.floor(total / P); c >= 1 && out.length < max; c--) {
+        var rem = total - P * c;
+        if (rem % 70 !== 0) continue;
+        var ls = [{ mai: '07', sub: '52', units: c, price: P }];
+        if (rem > 0) ls.push({ mai: '11', sub: '02', units: rem / 70, price: 70 });
+        out.push(ls.map(withAmt));
+      }
+    });
+    if (out.length < max && total % 70 === 0) out.push([withAmt({ mai: '11', sub: '02', units: total / 70, price: 70 })]);
+  }
+  return out;
+}
+
 function taxIdValid(id) {
   if (!/^\d{13}$/.test(id)) return false;
   var s = 0;
@@ -183,7 +227,7 @@ function splitDclNo(s) {
   return m ? { potLdg: m[1], dclNum: m[2] } : null;
 }
 
-if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, normBranch: normBranch, splitDclNo: splitDclNo };
+if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, splitOptions: splitOptions, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, normBranch: normBranch, splitDclNo: splitDclNo };
 
 </script>
 <script>
@@ -230,15 +274,36 @@ async function allItems() {
 
 // ---- form ----
 function msg(t, bad) { $('msg').textContent = t; $('msg').style.color = bad ? '#d33' : '#1d2a1f'; }
+// ---- split options: the rule's answer is preselected; other valid splits are one tap away ----
+var optIdx = 0, lastKey = '';
+function lineText(l) {
+  var name = l.mai === '07' ? (l.price === 500 ? ' รถบรรทุก' : ' กระบะ') : '';
+  return l.mai + '.' + l.sub + name + ' × ' + l.units + ' = ' + l.amt.toLocaleString();
+}
+function renderSplit(opts) {
+  var s = $('split');
+  if (!$('total').value) { s.className = ''; s.innerHTML = ''; return; }
+  if (!opts.length) { s.className = 'bad'; s.textContent = 'แตกยอดนี้ตามกฎไม่ได้'; return; }
+  s.className = 'opts';
+  s.innerHTML = (opts.length > 1 ? '<div class="t">แตกได้ ' + opts.length + ' แบบ — แตะเพื่อเลือก</div>' : '') +
+    opts.map(function (o, k) {
+      return '<button class="opt' + (k === optIdx ? ' on' : '') + '" data-k="' + k + '"><i></i><span>' +
+        o.map(lineText).join('<br>') + (k === 0 && opts.length > 1 ? '<br><span class="t">ตามกฎ (ค่าเริ่มต้น)</span>' : '') + '</span></button>';
+    }).join('');
+}
+$('split').addEventListener('click', function (e) {
+  var b = e.target.closest('.opt'); if (!b) return;
+  optIdx = Number(b.getAttribute('data-k')); validate();
+});
 function validate() {
-  var c = { d: splitDclNo($('dcl').value), tax: $('tax').value.replace(/\D/g, ''), brn: normBranch($('brn').value), lines: splitTotal($('total').value, type) };
+  var key = type + '|' + $('total').value;
+  if (key !== lastKey) { optIdx = 0; lastKey = key; }
+  var opts = splitOptions($('total').value, type, 3);
+  var c = { d: splitDclNo($('dcl').value), tax: $('tax').value.replace(/\D/g, ''), brn: normBranch($('brn').value), lines: opts[optIdx] || null };
   $('dcl').className = c.d ? 'ok' : ($('dcl').value ? 'bad' : '');
   $('tax').className = taxIdValid(c.tax) ? 'ok' : ($('tax').value ? 'bad' : '');
   $('brn').className = c.brn.length === 6 ? 'ok' : ($('brn').value ? 'bad' : '');
-  var s = $('split');
-  if (!$('total').value) { s.textContent = ''; s.className = ''; }
-  else if (!c.lines) { s.textContent = 'แตกยอดนี้ตามกฎไม่ได้'; s.className = 'bad'; }
-  else { s.className = ''; s.textContent = c.lines.map(function (l) { return l.mai + '.' + l.sub + ' × ' + l.units + ' = ' + l.amt; }).join('\n'); }
+  renderSplit(opts);
   var ok = c.d && taxIdValid(c.tax) && c.brn.length === 6 && c.lines;
   $('save').disabled = !ok;
   return ok ? c : null;
@@ -254,6 +319,8 @@ $('typeSeg').addEventListener('click', function (e) {
 
 // ---- camera + OCR ----
 $('camBtn').onclick = function () { $('file').click(); };
+$('libBtn').onclick = function () { $('fileLib').click(); };
+$('fileLib').onchange = function () { var f = this.files[0]; if (!f) return; $('preview').src = URL.createObjectURL(f); $('preview').style.display = 'block'; runOcr(f); this.value = ''; };
 $('file').addEventListener('change', function () {
   var f = this.files[0]; if (!f) return;
   $('preview').src = URL.createObjectURL(f); $('preview').style.display = 'block';

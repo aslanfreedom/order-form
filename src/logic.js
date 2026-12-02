@@ -31,6 +31,35 @@ function splitTotal(total, type) {
 }
 function withAmt(l) { l.amt = l.units * l.price; return l; }
 
+// Every valid way to split a total, preferred first (the first one equals splitTotal's answer).
+function splitOptions(total, type, max) {
+  total = Math.round(Number(total)); max = max || 4;
+  var out = [];
+  if (!(total > 0)) return out;
+  if (type === 'IMP') {
+    for (var b = Math.floor(total / 70); b >= 0 && out.length < max; b--) {
+      var r = total - 70 * b;
+      if (r % 5 !== 0) continue;
+      var ls = [];
+      if (r > 0) ls.push({ mai: '11', sub: '01', units: r / 5, price: 5 });
+      if (b > 0) ls.push({ mai: '11', sub: '02', units: b, price: 70 });
+      out.push(ls.map(withAmt));
+    }
+  } else {
+    [500, 300].forEach(function (P) {
+      for (var c = Math.floor(total / P); c >= 1 && out.length < max; c--) {
+        var rem = total - P * c;
+        if (rem % 70 !== 0) continue;
+        var ls = [{ mai: '07', sub: '52', units: c, price: P }];
+        if (rem > 0) ls.push({ mai: '11', sub: '02', units: rem / 70, price: 70 });
+        out.push(ls.map(withAmt));
+      }
+    });
+    if (out.length < max && total % 70 === 0) out.push([withAmt({ mai: '11', sub: '02', units: total / 70, price: 70 })]);
+  }
+  return out;
+}
+
 function taxIdValid(id) {
   if (!/^\d{13}$/.test(id)) return false;
   var s = 0;
@@ -87,4 +116,4 @@ function splitDclNo(s) {
   return m ? { potLdg: m[1], dclNum: m[2] } : null;
 }
 
-if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, normBranch: normBranch, splitDclNo: splitDclNo };
+if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, splitOptions: splitOptions, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, normBranch: normBranch, splitDclNo: splitDclNo };

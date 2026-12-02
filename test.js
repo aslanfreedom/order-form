@@ -22,3 +22,8 @@ for (const [n, txt, tax, brn] of extra) { const p = L.parseDeclaration(txt); con
 for (const [s, b] of [['0113568001194 @1911 000000\n', '000000'], ['0113568001194 131 000000\n', '000000'], ['0113568001194 11 0001\n', '000001'], ['0113568001194 STR\n123456', '']]) {
   const p = L.parseDeclaration(s); console.log('branch', JSON.stringify(s), p.branch === b ? 'ok' : 'FAIL ' + p.branch);
 }
+// splitOptions: first option must equal splitTotal; show alternatives
+for (const [t, v] of [['IMP',70],['IMP',75],['IMP',140],['IMP',150],['IMP',30],['IMP',73],['TRN',570],['TRN',1500],['TRN',2100],['TRN',640],['TRN',140]]) {
+  const o = L.splitOptions(v, t); const same = fmt(o[0] || null) === fmt(L.splitTotal(v, t));
+  console.log(t, v, same ? 'first=default' : 'MISMATCH', '|', o.map(fmt).join('  ||  '));
+}

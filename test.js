@@ -19,3 +19,6 @@ const extra = [
   ['manifest only', 'M:36016910000000493 H:1', '', ''],
 ];
 for (const [n, txt, tax, brn] of extra) { const p = L.parseDeclaration(txt); console.log(n, p.taxId === tax && p.branch === brn ? 'ok' : 'FAIL ' + JSON.stringify(p)); }
+for (const [s, b] of [['0113568001194 @1911 000000\n', '000000'], ['0113568001194 131 000000\n', '000000'], ['0113568001194 11 0001\n', '000001'], ['0113568001194 STR\n123456', '']]) {
+  const p = L.parseDeclaration(s); console.log('branch', JSON.stringify(s), p.branch === b ? 'ok' : 'FAIL ' + p.branch);
+}

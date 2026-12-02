@@ -211,7 +211,9 @@ function parseDeclaration(text, now) {
       if (/^\d{13}$/.test(id)) cands.push({ id: id, rest: src.slice(re.lastIndex, re.lastIndex + 40) });
     }
   });
-  var pick = cands.filter(function (c) { return taxIdValid(c.id); })[0] || cands[0];
+  // company tax IDs start with 0; a valid one not starting with 0 is a personal ID (e.g. the broker's card no.)
+  var valid = cands.filter(function (c) { return taxIdValid(c.id); });
+  var pick = valid.filter(function (c) { return c.id[0] === '0'; })[0] || valid[0] || cands[0];
   if (pick) {
     out.taxId = pick.id;
     var bi = branchInfo(pick.rest); out.branch = bi.branch; out.branchWeak = bi.weak;
@@ -227,6 +229,13 @@ function parseDeclaration(text, now) {
 // Branch = the number after the tax ID, often printed without its leading zeros (70 = 000070, 1 = 000001).
 // A token that starts with 0 or has 5+ digits is "strong"; a short one (e.g. 70) is used only when no strong one
 // is there, because OCR also turns the label "สาขา" into short junk digits like 131.
+// How much to trust a tax-ID read: importer row (has a branch) > company ID (starts with 0) > other valid
+// 13-digit ID (personal ID, e.g. the customs broker's card no. บัตรผ่านพิธีการ) > fails the checksum.
+function taxRank(q) {
+  if (!q || !taxIdValid(q.taxId)) return 0;
+  return q.branch ? 3 : q.taxId[0] === '0' ? 2 : 1;
+}
+
 function branchInfo(text) {
   var toks = String(text).split('\n')[0].trim().split(/\s+/).slice(0, 3), strong = '', weak = '';
   for (var i = 0; i < toks.length; i++) {
@@ -258,7 +267,7 @@ function splitDclNo(s) {
   return m ? { potLdg: m[1], dclNum: m[2] } : null;
 }
 
-if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, splitOptions: splitOptions, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, findDeclarations: findDeclarations, normBranch: normBranch, branchFrom: branchFrom, branchInfo: branchInfo, splitDclNo: splitDclNo };
+if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, splitOptions: splitOptions, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, findDeclarations: findDeclarations, normBranch: normBranch, branchFrom: branchFrom, branchInfo: branchInfo, taxRank: taxRank, splitDclNo: splitDclNo };
 
 </script>
 <script>
@@ -439,7 +448,7 @@ async function readPhoto(src, maxPasses) {
     var r = await ocrPass(src, PASSES[i]), q = r.q;
     if (q.potLdg) dclReads.push(q);
     if (q.potLdg && q.dclScore > p.dclScore) { p.potLdg = q.potLdg; p.dclNum = q.dclNum; p.dclScore = q.dclScore; dclBox = r.dclBox; }
-    if (!taxIdValid(p.taxId) && q.taxId) { p.taxId = q.taxId; p.branch = taxIdValid(q.taxId) ? q.branch : ''; taxBox = r.taxBox; }
+    if (q.taxId && (!p.taxId || taxRank(q) > taxRank(p))) { p.taxId = q.taxId; p.branch = taxIdValid(q.taxId) ? q.branch : ''; taxBox = r.taxBox; }
     // branch has no checksum: only trust one read on the same line as a valid tax ID
     if (!p.branch && q.branch && taxIdValid(q.taxId) && q.taxId === p.taxId) p.branch = q.branch;
     var trn = p.potLdg && typeFromDcl(p.dclNum) === 'TRN'; // transit: branch is always 000000
@@ -509,7 +518,7 @@ async function runOcr(file) {
     var take = function (r, from) {
       var q = r.p;
       if (q.potLdg && (!best.dcl || q.dclScore > best.dcl.p.dclScore)) best.dcl = { p: q, box: r.dclBox, src: from, reads: r.dclReads || [q] };
-      if (q.taxId && (!best.tax || (taxIdValid(q.taxId) && !taxIdValid(best.tax.p.taxId)))) best.tax = { p: q, box: r.taxBox, src: from };
+      if (q.taxId && (!best.tax || taxRank(q) > taxRank(best.tax.p))) best.tax = { p: q, box: r.taxBox, src: from };
     };
     var done = function () { return best.dcl && best.tax && taxIdValid(best.tax.p.taxId); };
     take(await readPhoto(img), img);

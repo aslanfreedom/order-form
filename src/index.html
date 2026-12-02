@@ -286,7 +286,7 @@ async function readPhoto(src, maxPasses) {
     var r = await ocrPass(src, PASSES[i]), q = r.q;
     if (q.potLdg) dclReads.push(q);
     if (q.potLdg && q.dclScore > p.dclScore) { p.potLdg = q.potLdg; p.dclNum = q.dclNum; p.dclScore = q.dclScore; dclBox = r.dclBox; }
-    if (!taxIdValid(p.taxId) && q.taxId) { p.taxId = q.taxId; p.branch = taxIdValid(q.taxId) ? q.branch : ''; taxBox = r.taxBox; }
+    if (q.taxId && (!p.taxId || taxRank(q) > taxRank(p))) { p.taxId = q.taxId; p.branch = taxIdValid(q.taxId) ? q.branch : ''; taxBox = r.taxBox; }
     // branch has no checksum: only trust one read on the same line as a valid tax ID
     if (!p.branch && q.branch && taxIdValid(q.taxId) && q.taxId === p.taxId) p.branch = q.branch;
     var trn = p.potLdg && typeFromDcl(p.dclNum) === 'TRN'; // transit: branch is always 000000
@@ -356,7 +356,7 @@ async function runOcr(file) {
     var take = function (r, from) {
       var q = r.p;
       if (q.potLdg && (!best.dcl || q.dclScore > best.dcl.p.dclScore)) best.dcl = { p: q, box: r.dclBox, src: from, reads: r.dclReads || [q] };
-      if (q.taxId && (!best.tax || (taxIdValid(q.taxId) && !taxIdValid(best.tax.p.taxId)))) best.tax = { p: q, box: r.taxBox, src: from };
+      if (q.taxId && (!best.tax || taxRank(q) > taxRank(best.tax.p))) best.tax = { p: q, box: r.taxBox, src: from };
     };
     var done = function () { return best.dcl && best.tax && taxIdValid(best.tax.p.taxId); };
     take(await readPhoto(img), img);

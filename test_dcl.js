@@ -48,3 +48,19 @@ for (const [txt, want] of [
   ['0105566048748 A111 000000', '000000'], ['0105566048748 4721000000', '000000'], ['0105566048748 131', '000131'], ['0105566048748 @1911 70', '000070'],
 ]) { const p = L.parseDeclaration(txt, NOW); const ok = p.branch === want; if (!ok) bbad++; console.log((ok ? 'ok  ' : 'FAIL') + ' branch ' + JSON.stringify(txt).padEnd(36) + ' -> ' + p.branch); }
 console.log(bbad ? bbad + ' branch FAILED' : 'branch all pass');
+
+// tax ID: the broker's card no. (personal ID, valid checksum) must not beat the importer's company tax ID
+{
+  let tb = 0;
+  const pid = (() => { for (let n = 140990308521; ; n++) { const id = String(n) + '0'; for (let c = 0; c < 10; c++) { const x = String(n) + c; if (L.taxIdValid(x)) return x; } } })();
+  const cases = [
+    ['CARD NO ' + pid + '\nCAL-COMP 0105539107526', '0105539107526', 'card no. read before the company ID'],
+    ['CAL-COMP 0105539107526\nCARD NO ' + pid, '0105539107526', 'company ID first'],
+    ['IMPORTER ' + pid + ' 000000', pid, 'personal importer, only ID on sheet'],
+  ];
+  for (const [txt, want, name] of cases) { const p = L.parseDeclaration(txt, NOW); const ok = p.taxId === want; if (!ok) tb++; console.log((ok ? 'ok  ' : 'FAIL') + ' tax ' + name.padEnd(36) + ' -> ' + p.taxId); }
+  const r = (id, b) => L.taxRank({ taxId: id, branch: b });
+  const ok = r('0105539107526', '000066') > r('0105539107526', '') && r('0105539107526', '') > r(pid, '') && r(pid, '') > r('0105539107527', '');
+  if (!ok) tb++; console.log((ok ? 'ok  ' : 'FAIL') + ' taxRank order');
+  console.log(tb ? tb + ' tax FAILED' : 'tax all pass');
+}

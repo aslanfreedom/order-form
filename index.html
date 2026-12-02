@@ -388,16 +388,25 @@ async function ocrPass(src, ps) {
   var lines = ocrLines(data);
   var texts = lines.length ? lines.map(function (l) { return String(l.text).replace(/\s+/g, ' ').trim(); }) : String(data.text).split('\n');
   var q = parseDeclaration(texts.join('\n')), taxBox = null;
-  if (q.taxId) texts.forEach(function (t, k) { if (!taxBox && t.replace(/[\s\-–—]/g, '').indexOf(q.taxId) >= 0) taxBox = unionBox(lines, [k], sc); });
+  // Several tax IDs can be on a sheet (importer, customs broker, letterhead). The importer's is the one with
+  // "สาขา ……" after it that sits highest on the page.
+  var hi = null;
+  if (lines.length) texts.forEach(function (t, k) {
+    var lq = parseDeclaration(t), b = lines[k].bbox;
+    if (taxIdValid(lq.taxId) && lq.branch && b && (!hi || b.y0 < hi.y)) hi = { q: lq, k: k, y: b.y0 };
+  });
+  if (hi) { q.taxId = hi.q.taxId; q.branch = hi.q.branch; taxBox = unionBox(lines, [hi.k], sc); }
+  else if (q.taxId) texts.forEach(function (t, k) { if (!taxBox && t.replace(/[\s\-–—]/g, '').indexOf(q.taxId) >= 0) taxBox = unionBox(lines, [k], sc); });
   return { q: q, dclBox: q.dclLines && lines.length ? unionBox(lines, q.dclLines, sc) : null, taxBox: taxBox };
 }
 // [page-seg mode, top fraction of photo, width to scale to]. Tried in order until every field is found;
 // different framings/distances need different settings (tested on real phone photos). Last one reads the whole page.
 var PASSES = [['11', 0.5, 1500], ['3', 0.5, 1200], ['11', 0.5, 2400], ['3', 0.6, 1000], ['11', 0.6, 1000], ['12', 0.5, 2400], ['11', 1, 1500]];
 async function readPhoto(src, maxPasses) {
-  var p = { potLdg: '', dclNum: '', dclScore: -99, taxId: '', branch: '' }, dclBox = null, taxBox = null;
+  var p = { potLdg: '', dclNum: '', dclScore: -99, taxId: '', branch: '' }, dclBox = null, taxBox = null, dclReads = [];
   for (var i = 0; i < Math.min(PASSES.length, maxPasses || 99); i++) {
     var r = await ocrPass(src, PASSES[i]), q = r.q;
+    if (q.potLdg) dclReads.push(q);
     if (q.potLdg && q.dclScore > p.dclScore) { p.potLdg = q.potLdg; p.dclNum = q.dclNum; p.dclScore = q.dclScore; dclBox = r.dclBox; }
     if (!taxIdValid(p.taxId) && q.taxId) { p.taxId = q.taxId; p.branch = taxIdValid(q.taxId) ? q.branch : ''; taxBox = r.taxBox; }
     // branch has no checksum: only trust one read on the same line as a valid tax ID
@@ -406,7 +415,7 @@ async function readPhoto(src, maxPasses) {
     if (p.dclScore >= 9 && taxIdValid(p.taxId) && (p.branch || trn)) break;
     msg('กำลังอ่านรูป… รอบ ' + (i + 2));
   }
-  return { p: p, dclBox: dclBox, taxBox: taxBox };
+  return { p: p, dclBox: dclBox, taxBox: taxBox, dclReads: dclReads };
 }
 // Some declarations carry the real number printed sideways along the paper edge (the box then holds only the
 // draft no.). Read the left and right edge strips turned both ways; keep the best structurally valid number.
@@ -444,9 +453,9 @@ async function rereadDcl(src, box) {
   for (var i = 0; i < g.length; i++) g[i] = 0.3 * id.data[4 * i] + 0.59 * id.data[4 * i + 1] + 0.11 * id.data[4 * i + 2];
   var t = otsu(g), reads = [];
   await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-' });
-  for (var v = 0; v < 2; v++) {
-    var th = v ? t * 0.85 : t, out = x.createImageData(c.width, c.height);
-    for (i = 0; i < g.length; i++) { var val = g[i] < th ? 0 : 255; out.data[4 * i] = out.data[4 * i + 1] = out.data[4 * i + 2] = val; out.data[4 * i + 3] = 255; }
+  for (var v = 0; v < 3; v++) {
+    var th = [t, t * 0.85, -1][v], out = x.createImageData(c.width, c.height);
+    for (i = 0; i < g.length; i++) { var val = th < 0 ? g[i] : g[i] < th ? 0 : 255; out.data[4 * i] = out.data[4 * i + 1] = out.data[4 * i + 2] = val; out.data[4 * i + 3] = 255; }
     var cc = document.createElement('canvas'); cc.width = c.width; cc.height = c.height; cc.getContext('2d').putImageData(out, 0, 0);
     reads.push(parseDeclaration((await worker.recognize(cc)).data.text));
   }
@@ -468,7 +477,7 @@ async function runOcr(file) {
     var img = await loadImg(file), best = { dcl: null, tax: null };
     var take = function (r, from) {
       var q = r.p;
-      if (q.potLdg && (!best.dcl || q.dclScore > best.dcl.p.dclScore)) best.dcl = { p: q, box: r.dclBox, src: from };
+      if (q.potLdg && (!best.dcl || q.dclScore > best.dcl.p.dclScore)) best.dcl = { p: q, box: r.dclBox, src: from, reads: r.dclReads || [q] };
       if (q.taxId && (!best.tax || (taxIdValid(q.taxId) && !taxIdValid(best.tax.p.taxId)))) best.tax = { p: q, box: r.taxBox, src: from };
     };
     var done = function () { return best.dcl && best.tax && taxIdValid(best.tax.p.taxId); };
@@ -483,7 +492,7 @@ async function runOcr(file) {
     }
     var res = { p: { potLdg: '', dclNum: '', dclScore: -99, taxId: '', branch: '' }, dclBox: null };
     var dclSrc = img, src = img;
-    if (best.dcl) { res.p.potLdg = best.dcl.p.potLdg; res.p.dclNum = best.dcl.p.dclNum; res.p.dclScore = best.dcl.p.dclScore; res.dclBox = best.dcl.box; dclSrc = best.dcl.src; }
+    if (best.dcl) { res.p.potLdg = best.dcl.p.potLdg; res.p.dclNum = best.dcl.p.dclNum; res.p.dclScore = best.dcl.p.dclScore; res.dclBox = best.dcl.box; dclSrc = best.dcl.src; res.dclReads = best.dcl.reads; }
     if (best.tax) { res.p.taxId = best.tax.p.taxId; res.p.branch = taxIdValid(best.tax.p.taxId) ? best.tax.p.branch : ''; res.taxBox = best.tax.box; src = best.tax.src; }
     var p = res.p;
     if (p.potLdg && res.dclBox) {
@@ -494,11 +503,12 @@ async function runOcr(file) {
         var v = (typeFromDcl(r.dclNum) === 'IMP' ? 'A' : r.potLdg[0]) + r.potLdg.slice(1) + r.dclNum; // A vs N/K on imports isn't a disagreement
         votes[v] = votes[v] || { n: 0, s: -99 }; votes[v].n += w; votes[v].s = Math.max(votes[v].s, r.dclScore);
       };
-      vote(p, 1);
+      (res.dclReads || [p]).forEach(function (r) { vote(r, 1); });
       (await rereadDcl(dclSrc, res.dclBox)).forEach(function (r) { vote(r, 1.2); });
       var keys = Object.keys(votes).sort(function (a, b) { return votes[b].n - votes[a].n || votes[b].s - votes[a].s; });
       p.potLdg = keys[0].slice(0, 4); p.dclNum = keys[0].slice(4);
-      dclWarn = keys.length > 1 || votes[keys[0]].s < 9;
+      var runnerUp = keys[1] ? votes[keys[1]].n : 0;
+      dclWarn = votes[keys[0]].n < 2 * runnerUp || votes[keys[0]].s < 9; // warn without a clear majority
     } else if (p.potLdg) dclWarn = p.dclScore < 9;
     if (p.taxId && res.taxBox) showCrop('taxCrop', crop(src, res.taxBox));
     if (p.potLdg && typeFromDcl(p.dclNum) === 'IMP') p.potLdg = 'A' + p.potLdg.slice(1); // import declarations always start with A

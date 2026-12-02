@@ -270,6 +270,9 @@ function validate() {
   tb.className = 'badge' + (type === 'TRN' ? ' trn' : !type && dd ? ' bad' : '');
   tb.textContent = type === 'IMP' ? 'ขาเข้า' : type === 'TRN' ? 'ผ่านแดน' : dd ? 'หลักที่ 5 ต้องเป็น 0 หรือ 2' : '';
   tb.style.display = tb.textContent ? '' : 'none';
+  // transit declarations always use branch 000000
+  if (type === 'TRN' && $('brn').value !== '000000') $('brn').value = '000000';
+  $('brn').readOnly = type === 'TRN';
   var key = type + '|' + $('total').value;
   if (key !== lastKey) { optIdx = 0; lastKey = key; }
   var opts = type ? splitOptions($('total').value, type, 3) : [];

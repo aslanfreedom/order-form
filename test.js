@@ -13,3 +13,9 @@ const ocr = `GT ORENOVHA DWJO000000001\nA0I2-0691O-12345\n0999900000112 STJ 0000
 console.log('parse:', JSON.stringify(L.parseDeclaration(ocr)));
 console.log('branch 4->6:', L.normBranch('0001'), 'split:', JSON.stringify(L.splitDclNo('A012-06910-12345')));
 console.log(bad ? `${bad} FAILED` : 'all split cases pass');
+const extra = [
+  ['spaced', 'A012-06910-12345\n0999900 000112 STR 000000', '0999900000112', '000000'],
+  ['badcheck', 'A012-06910-12345\n0999900000113 AAA 000000', '0999900000113', '000000'],
+  ['manifest only', 'M:36016910000000001 H:1', '', ''],
+];
+for (const [n, txt, tax, brn] of extra) { const p = L.parseDeclaration(txt); console.log(n, p.taxId === tax && p.branch === brn ? 'ok' : 'FAIL ' + JSON.stringify(p)); }

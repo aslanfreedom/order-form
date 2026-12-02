@@ -161,25 +161,31 @@ $('file').addEventListener('change', function () {
   $('preview').src = URL.createObjectURL(f); $('preview').style.display = 'block';
   runOcr(f); this.value = '';
 });
-function cropTop(file) {
-  return new Promise(function (res) {
-    var img = new Image();
-    img.onload = function () {
-      // top 30% holds declaration no. + tax ID; no filters (they hurt accuracy in testing)
-      var w = Math.min(img.width, 2000), sc = w / img.width, h = Math.round(img.height * 0.3 * sc);
-      var c = document.createElement('canvas'); c.width = w; c.height = h;
-      c.getContext('2d').drawImage(img, 0, 0, img.width, img.height * 0.3, 0, 0, w, h);
-      res(c);
-    };
-    img.src = URL.createObjectURL(file);
-  });
+function loadImg(file) {
+  return new Promise(function (res) { var img = new Image(); img.onload = function () { res(img); }; img.src = URL.createObjectURL(file); });
 }
+// [page-seg mode, top fraction of photo, width to scale to]. Tried in order until every field is found;
+// different framings/distances need different settings (tested on real phone photos).
+var PASSES = [['11', 0.5, 1500], ['3', 0.5, 1200], ['11', 0.5, 2400], ['3', 0.6, 1000], ['11', 0.6, 1000], ['12', 0.5, 2400]];
 async function runOcr(file) {
   try {
     msg('กำลังอ่านรูป… (ครั้งแรกจะนานหน่อย)');
     if (!worker) worker = await Tesseract.createWorker('eng');
-    var r = await worker.recognize(await cropTop(file));
-    var p = parseDeclaration(r.data.text);
+    var img = await loadImg(file);
+    var p = { potLdg: '', dclNum: '', taxId: '', branch: '' };
+    for (var i = 0; i < PASSES.length; i++) {
+      var ps = PASSES[i], sc = ps[2] / img.width;
+      var c = document.createElement('canvas'); c.width = ps[2]; c.height = Math.round(img.height * ps[1] * sc);
+      c.getContext('2d').drawImage(img, 0, 0, img.width, img.height * ps[1], 0, 0, c.width, c.height);
+      await worker.setParameters({ tessedit_pageseg_mode: ps[0] });
+      var q = parseDeclaration((await worker.recognize(c)).data.text);
+      if (!p.potLdg && q.potLdg) { p.potLdg = q.potLdg; p.dclNum = q.dclNum; }
+      if (!taxIdValid(p.taxId) && q.taxId) { p.taxId = q.taxId; if (q.branch) p.branch = q.branch; }
+      if (!p.branch && q.branch) p.branch = q.branch;
+      if (p.potLdg && taxIdValid(p.taxId) && p.branch) break;
+      msg('กำลังอ่านรูป… รอบ ' + (i + 2));
+    }
+    if (p.potLdg && type === 'IMP') p.potLdg = 'A' + p.potLdg.slice(1); // import declarations always start with A
     if (p.potLdg) $('dcl').value = p.potLdg + '-' + p.dclNum.slice(0, 5) + '-' + p.dclNum.slice(5);
     if (p.taxId) $('tax').value = p.taxId;
     if (p.branch) $('brn').value = p.branch;

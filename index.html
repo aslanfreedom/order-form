@@ -113,49 +113,19 @@
 // Inlined into index.html; also loaded by test.js in Node.
 
 function splitTotal(total, type) {
-  total = Math.round(Number(total));
-  if (!(total > 0)) return null;
-  var lines = [];
-  if (type === 'IMP') {
-    // 11.02 (70) first, remainder must be multiple of 5 -> 11.01
-    var b = Math.floor(total / 70), r = total - 70 * b;
-    if (r % 5 !== 0) return null;
-    if (r > 0) lines.push({ mai: '11', sub: '01', units: r / 5, price: 5 });
-    if (b > 0) lines.push({ mai: '11', sub: '02', units: b, price: 70 });
-  } else {
-    // 07.52 truck (500) first, then pickup (300); remainder multiple of 70 -> 11.02
-    var prices = [500, 300];
-    for (var p = 0; p < prices.length; p++) {
-      for (var c = Math.floor(total / prices[p]); c >= 1; c--) {
-        var rem = total - prices[p] * c;
-        if (rem % 70 === 0) {
-          lines.push({ mai: '07', sub: '52', units: c, price: prices[p] });
-          if (rem > 0) lines.push({ mai: '11', sub: '02', units: rem / 70, price: 70 });
-          return lines.map(withAmt);
-        }
-      }
-    }
-    if (total % 70 !== 0) return null;
-    lines.push({ mai: '11', sub: '02', units: total / 70, price: 70 });
-  }
-  return lines.map(withAmt);
+  return splitOptions(total, type, 1)[0] || null;
 }
 function withAmt(l) { l.amt = l.units * l.price; return l; }
 
-// Every valid way to split a total, preferred first (the first one equals splitTotal's answer).
+// Every valid way to split a total, preferred first (splitTotal returns the first).
 function splitOptions(total, type, max) {
   total = Math.round(Number(total)); max = max || 4;
   var out = [];
   if (!(total > 0)) return out;
   if (type === 'IMP') {
-    for (var b = Math.floor(total / 70); b >= 0 && out.length < max; b--) {
-      var r = total - 70 * b;
-      if (r % 5 !== 0) continue;
-      var ls = [];
-      if (r > 0) ls.push({ mai: '11', sub: '01', units: r / 5, price: 5 });
-      if (b > 0) ls.push({ mai: '11', sub: '02', units: b, price: 70 });
-      out.push(ls.map(withAmt));
-    }
+    // 11.01 and 11.02 are never used together: all 11.02 if it divides by 70 (preferred), else all 11.01
+    if (total % 70 === 0) out.push([withAmt({ mai: '11', sub: '02', units: total / 70, price: 70 })]);
+    if (total % 5 === 0 && out.length < max) out.push([withAmt({ mai: '11', sub: '01', units: total / 5, price: 5 })]);
   } else {
     [500, 300].forEach(function (P) {
       for (var c = Math.floor(total / P); c >= 1 && out.length < max; c--) {

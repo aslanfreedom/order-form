@@ -350,7 +350,8 @@ function loadImg(file) {
   return new Promise(function (res) { var img = new Image(); img.onload = function () { res(img); }; img.src = URL.createObjectURL(file); });
 }
 function rotated(src, deg) {
-  var c = document.createElement('canvas'); c.width = src.height; c.height = src.width;
+  var side = deg % 180 !== 0, c = document.createElement('canvas');
+  c.width = side ? src.height : src.width; c.height = side ? src.width : src.height;
   var x = c.getContext('2d'); x.translate(c.width / 2, c.height / 2); x.rotate(deg * Math.PI / 180);
   x.drawImage(src, -src.width / 2, -src.height / 2); return c;
 }
@@ -462,24 +463,28 @@ async function runOcr(file) {
     msg('กำลังอ่านรูป… (ครั้งแรกจะนานหน่อย)'); dclWarn = false; showCrop('dclCrop'); showCrop('taxCrop');
     ['dcl', 'tax', 'brn'].forEach(function (id) { $(id).value = ''; }); validate(); // never keep values from the previous photo
     if (!worker) worker = await Tesseract.createWorker('eng');
-    var src = await loadImg(file), res = await readPhoto(src);
-    if (!res.p.potLdg && !taxIdValid(res.p.taxId)) {
-      // nothing found: the sheet may have been photographed sideways
-      for (var deg of [90, 270, 180]) {
-        msg('ลองหมุนรูป…');
-        var rs = rotated(src, deg), rr = await readPhoto(rs, 2);
-        if (rr.p.potLdg || taxIdValid(rr.p.taxId)) {
-          src = rs; res = rr;
-          if (!(rr.p.potLdg && taxIdValid(rr.p.taxId))) res = await readPhoto(rs); // right way up now: do all passes
-          break;
-        }
-      }
+    // Keep the best declaration no. and tax ID found anywhere: upright, along the paper edges, or with the photo
+    // turned (it may be sideways/upside down). Each remembers which image it came from, for the crops.
+    var img = await loadImg(file), best = { dcl: null, tax: null };
+    var take = function (r, from) {
+      var q = r.p;
+      if (q.potLdg && (!best.dcl || q.dclScore > best.dcl.p.dclScore)) best.dcl = { p: q, box: r.dclBox, src: from };
+      if (q.taxId && (!best.tax || (taxIdValid(q.taxId) && !taxIdValid(best.tax.p.taxId)))) best.tax = { p: q, box: r.taxBox, src: from };
+    };
+    var done = function () { return best.dcl && best.tax && taxIdValid(best.tax.p.taxId); };
+    take(await readPhoto(img), img);
+    if (!best.dcl) { var edge = await readEdges(img); if (edge) take({ p: edge.p, dclBox: edge.dclBox }, edge.dclSrc); }
+    for (var deg of [90, 270, 180]) {
+      if (done()) break;
+      msg('ลองหมุนรูป…');
+      var rs = rotated(img, deg), rr = await readPhoto(rs, 3);
+      take(rr, rs);
+      if (!best.dcl && taxIdValid(rr.p.taxId)) { var edge2 = await readEdges(rs); if (edge2) take({ p: edge2.p, dclBox: edge2.dclBox }, edge2.dclSrc); }
     }
-    var dclSrc = src;
-    if (!res.p.potLdg) {
-      var e = await readEdges(src);
-      if (e) { res.p.potLdg = e.p.potLdg; res.p.dclNum = e.p.dclNum; res.p.dclScore = e.p.dclScore; res.dclBox = e.dclBox; dclSrc = e.dclSrc; }
-    }
+    var res = { p: { potLdg: '', dclNum: '', dclScore: -99, taxId: '', branch: '' }, dclBox: null };
+    var dclSrc = img, src = img;
+    if (best.dcl) { res.p.potLdg = best.dcl.p.potLdg; res.p.dclNum = best.dcl.p.dclNum; res.p.dclScore = best.dcl.p.dclScore; res.dclBox = best.dcl.box; dclSrc = best.dcl.src; }
+    if (best.tax) { res.p.taxId = best.tax.p.taxId; res.p.branch = taxIdValid(best.tax.p.taxId) ? best.tax.p.branch : ''; res.taxBox = best.tax.box; src = best.tax.src; }
     var p = res.p;
     if (p.potLdg && res.dclBox) {
       // zoomed re-read: keep the number most reads agree on; flag it if they disagree

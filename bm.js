@@ -87,7 +87,6 @@
     // picked an item of the other system: go there and fill it on the next click
     var OTHER = SYS === 'TMS' ? 'IMP' : 'TMS', name = OTHER === 'TMS' ? 'e-Transition (ผ่านแดน)' : 'e-Import (ขาเข้า)';
     store('ofPick', it.id);
-    alert('ใบนี้เป็นของ ' + name + '\nจะเปิด ' + name + ' ให้ — กดบุ๊กมาร์กอีกครั้งเมื่อหน้าโหลดเสร็จ แล้วจะกรอกใบนี้ให้เลย');
     top.location.href = '/' + OTHER + '/indexFrame.jsp';
     return;
   }

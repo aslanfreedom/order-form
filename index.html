@@ -19,6 +19,8 @@
   input { width: 100%; padding: 10px; font-size: 18px; border: 1px solid #c8cfc8; border-radius: 8px; font-family: ui-monospace, monospace; }
   input.bad { border-color: #d33; background: #fff0f0; }
   input.ok { border-color: #2a8a3e; }
+  input.warn { border-color: #e0a000; background: #fff8e1; }
+  .crop { display: none; max-width: 100%; max-height: 64px; margin-top: 4px; border: 1px solid #dde; border-radius: 6px; }
   .row { display: flex; gap: 8px; } .row > div { flex: 1; }
   button { padding: 12px; font-size: 16px; border: 0; border-radius: 8px; cursor: pointer; }
   .big { width: 100%; background: #1f6b35; color: #fff; font-size: 18px; padding: 14px; }
@@ -82,8 +84,9 @@
 
   <label>เลขใบขน <span id="typeBadge"></span></label>
   <input id="dcl" placeholder="A012-06910-12248" autocapitalize="characters">
+  <img id="dclCrop" class="crop" alt="">
   <div class="row">
-    <div><label>เลขผู้เสียภาษี</label><input id="tax" inputmode="numeric" maxlength="13"></div>
+    <div><label>เลขผู้เสียภาษี</label><input id="tax" inputmode="numeric" maxlength="13"><img id="taxCrop" class="crop" alt=""></div>
     <div style="flex:.55"><label>สาขา</label><input id="brn" inputmode="numeric" maxlength="6"></div>
   </div>
   <label>ยอดรวม (บาท)</label>
@@ -147,16 +150,61 @@ function digits(s) {
   return s.replace(/[OQD]/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2').replace(/G/g, '6');
 }
 
-function parseDeclaration(text) {
+// ---- declaration number ----
+// Letter + 3 digits + type (0 import, 1 export, 2 transit) + YY (Buddhist year) + MM + 5-digit running no.
+// e.g. A012-06910-12248 = A·012·0·69·10·12248. Printed with or without hyphens. OCR may misread or drop the
+// hyphens, misread/drop the letter, or split it over two lines; the draft no. nearby (letters, e.g. DWJO000023168)
+// is unrelated. Candidates are scored on that structure (type digit, recent year and month) so stray numbers lose.
+var DLIKE = { O: '0', Q: '0', D: '0', U: '0', I: '1', L: '1', '|': '1', '!': '1', Z: '2', S: '5', $: '5', B: '8', G: '6' };
+var DSEP = /[\s\-–—_.,:;~='"`]/;
+function findDeclarations(lines, now) {
+  now = now || new Date();
+  var yy = (now.getFullYear() + 543) % 100, nowM = yy * 12 + now.getMonth();
+  var srcs = lines.map(function (l, i) { return { s: String(l).toUpperCase(), idx: [i], pen: 0 }; });
+  for (var n = 0; n + 1 < lines.length; n++) srcs.push({ s: (lines[n] + ' ' + lines[n + 1]).toUpperCase(), idx: [n, n + 1], pen: 1 });
+  var best = {};
+  srcs.forEach(function (src) {
+    var s = src.s;
+    for (var i = 0; i < s.length; i++) {
+      if (i && /[A-Z0-9]/.test(s[i - 1])) continue; // must start a word
+      var c = s[i], tries;
+      if (/[A-Z]/.test(c)) tries = [{ L: c, j: i + 1, pen: c === 'A' ? 0 : 0.5 }];
+      else if (/[0-9]/.test(c)) tries = [{ L: 'A', j: i, pen: 2 }, { L: 'A', j: i + 1, pen: c === '4' ? 1 : 1.5 }]; // letter dropped / read as a digit
+      else continue;
+      tries.forEach(function (t) {
+        var d = '', seps = [], subs = 0, j = t.j;
+        for (; j < s.length && d.length < 13; j++) {
+          var ch = s[j];
+          if (/[0-9]/.test(ch)) d += ch;
+          else if (DLIKE[ch]) { d += DLIKE[ch]; subs++; }
+          else if (DSEP.test(ch)) { if (d.length && seps[seps.length - 1] !== d.length) seps.push(d.length); }
+          else break;
+        }
+        if (d.length < 13 || (j < s.length && /[0-9]/.test(s[j]))) return; // too short, or part of a longer number
+        var type = d[3], Y = Number(d.substr(4, 2)), M = Number(d.substr(6, 2)), ago = nowM - (Y * 12 + M - 1);
+        var score = -src.pen - t.pen - subs * 0.7;
+        score += type === '0' || type === '2' ? 4 : type === '1' ? 1 : -4;
+        score += Y === yy || Y === (yy + 99) % 100 ? 4 : -3;
+        score += M >= 1 && M <= 12 ? 2 : -3;
+        if (M >= 1 && M <= 12 && ago >= 0 && ago <= 4) score += 1;
+        if (seps.length === 2 && seps[0] === 3 && seps[1] === 8) score += 1.5; else score -= 0.3 * seps.length;
+        var key = t.L + d;
+        if (!best[key] || best[key].score < score) best[key] = { potLdg: t.L + d.slice(0, 3), dclNum: d.slice(3), score: score, idx: src.idx };
+      });
+    }
+  });
+  return Object.keys(best).map(function (k) { return best[k]; }).sort(function (a, b) { return b.score - a.score; });
+}
+
+function parseDeclaration(text, now) {
   var t = text.toUpperCase();
-  var out = { potLdg: '', dclNum: '', taxId: '', branch: '' };
-  // Declaration no. like A012-06910-12248
-  var m = t.match(/([A-Z])\s*([0-9OQDILSBZG]{3})\s*[-–]\s*([0-9OQDILSBZG]{5})\s*[-–]\s*([0-9OQDILSBZG]{5})/);
-  if (m) { out.potLdg = m[1] + digits(m[2]); out.dclNum = digits(m[3]) + digits(m[4]); }
-  // Tax ID: a 13-digit group (OCR may split it with spaces), preferring one that passes the checksum.
-  // If none passes, keep the first one anyway so the user only fixes the wrong digit (shown red).
+  var out = { potLdg: '', dclNum: '', dclScore: -99, dclLines: null, taxId: '', branch: '' };
+  var dc = findDeclarations(t.split('\n'), now)[0];
+  if (dc && dc.score >= 7) { out.potLdg = dc.potLdg; out.dclNum = dc.dclNum; out.dclScore = dc.score; out.dclLines = dc.idx; }
+  // Tax ID: a 13-digit group (OCR may split it with spaces, some forms print hyphens), preferring one that passes
+  // the checksum. If none passes, keep the first one anyway so the user only fixes the wrong digit (shown red).
   var cands = [];
-  [t, t.replace(/([0-9]) (?=[0-9])/g, '$1')].forEach(function (src) {
+  [t, t.replace(/([0-9]) (?=[0-9])/g, '$1'), t.replace(/([0-9])\s*[-–—]\s*(?=[0-9])/g, '$1')].forEach(function (src) {
     var re = /(^|[^0-9A-Z:])([0-9OQDILSBZG]{13})(?![0-9])/g, g;
     while ((g = re.exec(src))) {
       var id = digits(g[2]);
@@ -191,7 +239,7 @@ function splitDclNo(s) {
   return m ? { potLdg: m[1], dclNum: m[2] } : null;
 }
 
-if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, splitOptions: splitOptions, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, normBranch: normBranch, splitDclNo: splitDclNo };
+if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, splitOptions: splitOptions, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, findDeclarations: findDeclarations, normBranch: normBranch, splitDclNo: splitDclNo };
 
 </script>
 <script>
@@ -239,7 +287,7 @@ async function allItems() {
 }
 
 // ---- form ----
-function msg(t, bad) { $('msg').textContent = t; $('msg').style.color = bad ? '#d33' : '#1d2a1f'; }
+function msg(t, bad) { $('msg').textContent = t; $('msg').style.color = bad === 'warn' ? '#b26b00' : bad ? '#d33' : '#1d2a1f'; }
 // ---- split options: the rule's answer is preselected; other valid splits are one tap away ----
 var optIdx = 0, lastKey = '';
 function lineText(l) {
@@ -277,7 +325,7 @@ function validate() {
   if (key !== lastKey) { optIdx = 0; lastKey = key; }
   var opts = type ? splitOptions($('total').value, type, 3) : [];
   var c = { d: splitDclNo($('dcl').value), tax: $('tax').value.replace(/\D/g, ''), brn: normBranch($('brn').value), lines: opts[optIdx] || null };
-  $('dcl').className = c.d && type ? 'ok' : ($('dcl').value ? 'bad' : '');
+  $('dcl').className = c.d && type ? (dclWarn ? 'warn' : 'ok') : ($('dcl').value ? 'bad' : '');
   $('tax').className = taxIdValid(c.tax) ? 'ok' : ($('tax').value ? 'bad' : '');
   $('brn').className = c.brn.length === 6 ? 'ok' : ($('brn').value ? 'bad' : '');
   renderSplit(opts);
@@ -301,38 +349,172 @@ $('file').addEventListener('change', function () {
 function loadImg(file) {
   return new Promise(function (res) { var img = new Image(); img.onload = function () { res(img); }; img.src = URL.createObjectURL(file); });
 }
+function rotated(src, deg) {
+  var side = deg % 180 !== 0, c = document.createElement('canvas');
+  c.width = side ? src.height : src.width; c.height = side ? src.width : src.height;
+  var x = c.getContext('2d'); x.translate(c.width / 2, c.height / 2); x.rotate(deg * Math.PI / 180);
+  x.drawImage(src, -src.width / 2, -src.height / 2); return c;
+}
+function crop(src, box, scale) {
+  var bw = box.x1 - box.x0, bh = box.y1 - box.y0;
+  var x0 = Math.max(0, box.x0 - bw * 0.06 - 8), x1 = Math.min(src.width, box.x1 + bw * 0.06 + 8);
+  var y0 = Math.max(0, box.y0 - bh * 0.4 - 4), y1 = Math.min(src.height, box.y1 + bh * 0.4 + 4);
+  var sc = scale || 1, c = document.createElement('canvas');
+  c.width = Math.round((x1 - x0) * sc); c.height = Math.round((y1 - y0) * sc);
+  var x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
+  return c;
+}
+function ocrLines(data) {
+  if (data.lines && data.lines.length) return data.lines;
+  var out = [];
+  (data.blocks || []).forEach(function (b) { (b.paragraphs || []).forEach(function (p) { (p.lines || []).forEach(function (l) { out.push(l); }); }); });
+  return out;
+}
+function unionBox(lines, idx, sc) {
+  var b = null;
+  idx.forEach(function (k) {
+    var l = lines[k] && lines[k].bbox; if (!l) return;
+    b = b ? { x0: Math.min(b.x0, l.x0), y0: Math.min(b.y0, l.y0), x1: Math.max(b.x1, l.x1), y1: Math.max(b.y1, l.y1) } : { x0: l.x0, y0: l.y0, x1: l.x1, y1: l.y1 };
+  });
+  return b && { x0: b.x0 / sc, y0: b.y0 / sc, x1: b.x1 / sc, y1: b.y1 / sc };
+}
+// one OCR pass over the top part of the photo; returns the parse plus where the fields were (photo coordinates)
+async function ocrPass(src, ps) {
+  var sc = ps[2] / src.width, c = document.createElement('canvas');
+  c.width = ps[2]; c.height = Math.round(src.height * ps[1] * sc);
+  c.getContext('2d').drawImage(src, 0, 0, src.width, src.height * ps[1], 0, 0, c.width, c.height);
+  await worker.setParameters({ tessedit_pageseg_mode: ps[0], tessedit_char_whitelist: '' });
+  var data = (await worker.recognize(c, {}, { text: true, blocks: true })).data;
+  var lines = ocrLines(data);
+  var texts = lines.length ? lines.map(function (l) { return String(l.text).replace(/\s+/g, ' ').trim(); }) : String(data.text).split('\n');
+  var q = parseDeclaration(texts.join('\n')), taxBox = null;
+  if (q.taxId) texts.forEach(function (t, k) { if (!taxBox && t.replace(/[\s\-–—]/g, '').indexOf(q.taxId) >= 0) taxBox = unionBox(lines, [k], sc); });
+  return { q: q, dclBox: q.dclLines && lines.length ? unionBox(lines, q.dclLines, sc) : null, taxBox: taxBox };
+}
 // [page-seg mode, top fraction of photo, width to scale to]. Tried in order until every field is found;
-// different framings/distances need different settings (tested on real phone photos).
-var PASSES = [['11', 0.5, 1500], ['3', 0.5, 1200], ['11', 0.5, 2400], ['3', 0.6, 1000], ['11', 0.6, 1000], ['12', 0.5, 2400]];
+// different framings/distances need different settings (tested on real phone photos). Last one reads the whole page.
+var PASSES = [['11', 0.5, 1500], ['3', 0.5, 1200], ['11', 0.5, 2400], ['3', 0.6, 1000], ['11', 0.6, 1000], ['12', 0.5, 2400], ['11', 1, 1500]];
+async function readPhoto(src, maxPasses) {
+  var p = { potLdg: '', dclNum: '', dclScore: -99, taxId: '', branch: '' }, dclBox = null, taxBox = null;
+  for (var i = 0; i < Math.min(PASSES.length, maxPasses || 99); i++) {
+    var r = await ocrPass(src, PASSES[i]), q = r.q;
+    if (q.potLdg && q.dclScore > p.dclScore) { p.potLdg = q.potLdg; p.dclNum = q.dclNum; p.dclScore = q.dclScore; dclBox = r.dclBox; }
+    if (!taxIdValid(p.taxId) && q.taxId) { p.taxId = q.taxId; p.branch = taxIdValid(q.taxId) ? q.branch : ''; taxBox = r.taxBox; }
+    // branch has no checksum: only trust one read on the same line as a valid tax ID
+    if (!p.branch && q.branch && taxIdValid(q.taxId) && q.taxId === p.taxId) p.branch = q.branch;
+    var trn = p.potLdg && typeFromDcl(p.dclNum) === 'TRN'; // transit: branch is always 000000
+    if (p.dclScore >= 9 && taxIdValid(p.taxId) && (p.branch || trn)) break;
+    msg('กำลังอ่านรูป… รอบ ' + (i + 2));
+  }
+  return { p: p, dclBox: dclBox, taxBox: taxBox };
+}
+// Some declarations carry the real number printed sideways along the paper edge (the box then holds only the
+// draft no.). Read the left and right edge strips turned both ways; keep the best structurally valid number.
+function edgeStrip(src, side, deg) {
+  var w = Math.round(src.width * 0.22), h = src.height, sx = side === 'L' ? 0 : src.width - w;
+  var c = document.createElement('canvas'); c.width = h; c.height = w;
+  var x = c.getContext('2d'); x.translate(c.width / 2, c.height / 2); x.rotate(deg * Math.PI / 180);
+  x.drawImage(src, sx, 0, w, h, -w / 2, -h / 2, w, h);
+  return c;
+}
+async function readEdges(src) {
+  var best = null;
+  for (var side of ['L', 'R']) for (var deg of [270, 90]) {
+    msg('หาเลขใบขนที่ขอบกระดาษ…');
+    var c = edgeStrip(src, side, deg), r = await ocrPass(c, ['11', 1, Math.min(2400, c.width)]);
+    if (r.q.potLdg && (!best || r.q.dclScore > best.p.dclScore)) best = { p: r.q, dclSrc: c, dclBox: r.dclBox };
+    if (best && best.p.dclScore >= 9) return best;
+  }
+  return best;
+}
+function otsu(g) {
+  var h = new Array(256).fill(0), n = g.length, sum = 0, sumB = 0, wB = 0, best = 0, t = 128;
+  for (var i = 0; i < n; i++) { h[g[i]]++; sum += g[i]; }
+  for (var v = 0; v < 256; v++) {
+    wB += h[v]; if (!wB) continue; var wF = n - wB; if (!wF) break;
+    sumB += v * h[v]; var mB = sumB / wB, mF = (sum - sumB) / wF, between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > best) { best = between; t = v; }
+  }
+  return t;
+}
+// Re-read just the declaration-number line, enlarged and cleaned up, letters/digits/hyphen only, two ways
+async function rereadDcl(src, box) {
+  var bh = box.y1 - box.y0, c = crop(src, box, Math.max(1, Math.min(4, 110 / (bh * 1.8 + 8))));
+  var x = c.getContext('2d'), id = x.getImageData(0, 0, c.width, c.height), g = new Uint8Array(c.width * c.height);
+  for (var i = 0; i < g.length; i++) g[i] = 0.3 * id.data[4 * i] + 0.59 * id.data[4 * i + 1] + 0.11 * id.data[4 * i + 2];
+  var t = otsu(g), reads = [];
+  await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-' });
+  for (var v = 0; v < 2; v++) {
+    var th = v ? t * 0.85 : t, out = x.createImageData(c.width, c.height);
+    for (i = 0; i < g.length; i++) { var val = g[i] < th ? 0 : 255; out.data[4 * i] = out.data[4 * i + 1] = out.data[4 * i + 2] = val; out.data[4 * i + 3] = 255; }
+    var cc = document.createElement('canvas'); cc.width = c.width; cc.height = c.height; cc.getContext('2d').putImageData(out, 0, 0);
+    reads.push(parseDeclaration((await worker.recognize(cc)).data.text));
+  }
+  await worker.setParameters({ tessedit_char_whitelist: '' });
+  return reads;
+}
+function showCrop(id, canvas) {
+  var el = $(id);
+  if (canvas) { el.src = canvas.toDataURL('image/jpeg', 0.85); el.style.display = 'block'; } else { el.removeAttribute('src'); el.style.display = 'none'; }
+}
+var dclWarn = false;
 async function runOcr(file) {
   try {
-    msg('กำลังอ่านรูป… (ครั้งแรกจะนานหน่อย)');
+    msg('กำลังอ่านรูป… (ครั้งแรกจะนานหน่อย)'); dclWarn = false; showCrop('dclCrop'); showCrop('taxCrop');
+    ['dcl', 'tax', 'brn'].forEach(function (id) { $(id).value = ''; }); validate(); // never keep values from the previous photo
     if (!worker) worker = await Tesseract.createWorker('eng');
-    var img = await loadImg(file);
-    var p = { potLdg: '', dclNum: '', taxId: '', branch: '' };
-    for (var i = 0; i < PASSES.length; i++) {
-      var ps = PASSES[i], sc = ps[2] / img.width;
-      var c = document.createElement('canvas'); c.width = ps[2]; c.height = Math.round(img.height * ps[1] * sc);
-      c.getContext('2d').drawImage(img, 0, 0, img.width, img.height * ps[1], 0, 0, c.width, c.height);
-      await worker.setParameters({ tessedit_pageseg_mode: ps[0] });
-      var q = parseDeclaration((await worker.recognize(c)).data.text);
-      if (!p.potLdg && q.potLdg) { p.potLdg = q.potLdg; p.dclNum = q.dclNum; }
-      if (!taxIdValid(p.taxId) && q.taxId) { p.taxId = q.taxId; p.branch = taxIdValid(q.taxId) ? q.branch : ''; }
-      // branch has no checksum: only trust one read on the same line as a valid tax ID
-      if (!p.branch && q.branch && taxIdValid(q.taxId) && q.taxId === p.taxId) p.branch = q.branch;
-      if (p.potLdg && taxIdValid(p.taxId) && p.branch) break;
-      msg('กำลังอ่านรูป… รอบ ' + (i + 2));
+    // Keep the best declaration no. and tax ID found anywhere: upright, along the paper edges, or with the photo
+    // turned (it may be sideways/upside down). Each remembers which image it came from, for the crops.
+    var img = await loadImg(file), best = { dcl: null, tax: null };
+    var take = function (r, from) {
+      var q = r.p;
+      if (q.potLdg && (!best.dcl || q.dclScore > best.dcl.p.dclScore)) best.dcl = { p: q, box: r.dclBox, src: from };
+      if (q.taxId && (!best.tax || (taxIdValid(q.taxId) && !taxIdValid(best.tax.p.taxId)))) best.tax = { p: q, box: r.taxBox, src: from };
+    };
+    var done = function () { return best.dcl && best.tax && taxIdValid(best.tax.p.taxId); };
+    take(await readPhoto(img), img);
+    if (!best.dcl) { var edge = await readEdges(img); if (edge) take({ p: edge.p, dclBox: edge.dclBox }, edge.dclSrc); }
+    for (var deg of [90, 270, 180]) {
+      if (done()) break;
+      msg('ลองหมุนรูป…');
+      var rs = rotated(img, deg), rr = await readPhoto(rs, 3);
+      take(rr, rs);
+      if (!best.dcl && taxIdValid(rr.p.taxId)) { var edge2 = await readEdges(rs); if (edge2) take({ p: edge2.p, dclBox: edge2.dclBox }, edge2.dclSrc); }
     }
+    var res = { p: { potLdg: '', dclNum: '', dclScore: -99, taxId: '', branch: '' }, dclBox: null };
+    var dclSrc = img, src = img;
+    if (best.dcl) { res.p.potLdg = best.dcl.p.potLdg; res.p.dclNum = best.dcl.p.dclNum; res.p.dclScore = best.dcl.p.dclScore; res.dclBox = best.dcl.box; dclSrc = best.dcl.src; }
+    if (best.tax) { res.p.taxId = best.tax.p.taxId; res.p.branch = taxIdValid(best.tax.p.taxId) ? best.tax.p.branch : ''; res.taxBox = best.tax.box; src = best.tax.src; }
+    var p = res.p;
+    if (p.potLdg && res.dclBox) {
+      // zoomed re-read: keep the number most reads agree on; flag it if they disagree
+      showCrop('dclCrop', crop(dclSrc, res.dclBox));
+      var votes = {}, vote = function (r, w) {
+        if (!r.potLdg) return;
+        var v = (typeFromDcl(r.dclNum) === 'IMP' ? 'A' : r.potLdg[0]) + r.potLdg.slice(1) + r.dclNum; // A vs N/K on imports isn't a disagreement
+        votes[v] = votes[v] || { n: 0, s: -99 }; votes[v].n += w; votes[v].s = Math.max(votes[v].s, r.dclScore);
+      };
+      vote(p, 1);
+      (await rereadDcl(dclSrc, res.dclBox)).forEach(function (r) { vote(r, 1.2); });
+      var keys = Object.keys(votes).sort(function (a, b) { return votes[b].n - votes[a].n || votes[b].s - votes[a].s; });
+      p.potLdg = keys[0].slice(0, 4); p.dclNum = keys[0].slice(4);
+      dclWarn = keys.length > 1 || votes[keys[0]].s < 9;
+    } else if (p.potLdg) dclWarn = p.dclScore < 9;
+    if (p.taxId && res.taxBox) showCrop('taxCrop', crop(src, res.taxBox));
     if (p.potLdg && typeFromDcl(p.dclNum) === 'IMP') p.potLdg = 'A' + p.potLdg.slice(1); // import declarations always start with A
     if (p.potLdg) $('dcl').value = p.potLdg + '-' + p.dclNum.slice(0, 5) + '-' + p.dclNum.slice(5);
     if (p.taxId) $('tax').value = p.taxId;
     if (p.branch) $('brn').value = p.branch;
+    validate();
     var miss = [];
-    if (!p.potLdg) miss.push('เลขใบขน'); if (!p.taxId) miss.push('เลขผู้เสียภาษี'); if (!p.branch) miss.push('สาขา');
-    msg(miss.length ? 'อ่านไม่ได้: ' + miss.join(', ') + ' — พิมพ์เองได้' : 'อ่านครบ ตรวจแล้วใส่ยอดรวม', miss.length > 0);
-    validate(); $('total').focus();
+    if (!p.potLdg) miss.push('เลขใบขน'); if (!p.taxId) miss.push('เลขผู้เสียภาษี'); if (!$('brn').value) miss.push('สาขา');
+    if (miss.length) msg('อ่านไม่ได้: ' + miss.join(', ') + ' — พิมพ์เองได้', true);
+    else if (dclWarn) msg('เลขใบขนอ่านได้ไม่ชัด — เทียบกับภาพใต้ช่องก่อนบันทึก', 'warn');
+    else msg('อ่านครบ ตรวจแล้วใส่ยอดรวม');
+    $('total').focus();
   } catch (e) { msg('อ่านรูปไม่สำเร็จ: ' + e.message, true); }
 }
+$('dcl').addEventListener('input', function () { if (dclWarn) { dclWarn = false; validate(); } });
 
 // ---- queue ----
 $('save').onclick = async function () {
@@ -347,7 +529,7 @@ $('save').onclick = async function () {
     await api('/' + Date.now(), { method: 'PUT', body: JSON.stringify(it) });
     msg('✓ เข้าคิวแล้ว: ' + it.potLdg + '-' + it.dclNum);
     ['dcl', 'tax', 'brn', 'total'].forEach(function (id) { $(id).value = ''; });
-    $('preview').style.display = 'none';
+    $('preview').style.display = 'none'; showCrop('dclCrop'); showCrop('taxCrop'); dclWarn = false;
     loadList();
   } catch (e) { msg('บันทึกไม่ได้: ' + e.message, true); }
   validate();

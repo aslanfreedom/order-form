@@ -42,16 +42,61 @@ function digits(s) {
   return s.replace(/[OQD]/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2').replace(/G/g, '6');
 }
 
-function parseDeclaration(text) {
+// ---- declaration number ----
+// Letter + 3 digits + type (0 import, 1 export, 2 transit) + YY (Buddhist year) + MM + 5-digit running no.
+// e.g. A012-06910-12248 = A·012·0·69·10·12248. Printed with or without hyphens. OCR may misread or drop the
+// hyphens, misread/drop the letter, or split it over two lines; the draft no. nearby (letters, e.g. DWJO000023168)
+// is unrelated. Candidates are scored on that structure (type digit, recent year and month) so stray numbers lose.
+var DLIKE = { O: '0', Q: '0', D: '0', U: '0', I: '1', L: '1', '|': '1', '!': '1', Z: '2', S: '5', $: '5', B: '8', G: '6' };
+var DSEP = /[\s\-–—_.,:;~='"`]/;
+function findDeclarations(lines, now) {
+  now = now || new Date();
+  var yy = (now.getFullYear() + 543) % 100, nowM = yy * 12 + now.getMonth();
+  var srcs = lines.map(function (l, i) { return { s: String(l).toUpperCase(), idx: [i], pen: 0 }; });
+  for (var n = 0; n + 1 < lines.length; n++) srcs.push({ s: (lines[n] + ' ' + lines[n + 1]).toUpperCase(), idx: [n, n + 1], pen: 1 });
+  var best = {};
+  srcs.forEach(function (src) {
+    var s = src.s;
+    for (var i = 0; i < s.length; i++) {
+      if (i && /[A-Z0-9]/.test(s[i - 1])) continue; // must start a word
+      var c = s[i], tries;
+      if (/[A-Z]/.test(c)) tries = [{ L: c, j: i + 1, pen: c === 'A' ? 0 : 0.5 }];
+      else if (/[0-9]/.test(c)) tries = [{ L: 'A', j: i, pen: 2 }, { L: 'A', j: i + 1, pen: c === '4' ? 1 : 1.5 }]; // letter dropped / read as a digit
+      else continue;
+      tries.forEach(function (t) {
+        var d = '', seps = [], subs = 0, j = t.j;
+        for (; j < s.length && d.length < 13; j++) {
+          var ch = s[j];
+          if (/[0-9]/.test(ch)) d += ch;
+          else if (DLIKE[ch]) { d += DLIKE[ch]; subs++; }
+          else if (DSEP.test(ch)) { if (d.length && seps[seps.length - 1] !== d.length) seps.push(d.length); }
+          else break;
+        }
+        if (d.length < 13 || (j < s.length && /[0-9]/.test(s[j]))) return; // too short, or part of a longer number
+        var type = d[3], Y = Number(d.substr(4, 2)), M = Number(d.substr(6, 2)), ago = nowM - (Y * 12 + M - 1);
+        var score = -src.pen - t.pen - subs * 0.7;
+        score += type === '0' || type === '2' ? 4 : type === '1' ? 1 : -4;
+        score += Y === yy || Y === (yy + 99) % 100 ? 4 : -3;
+        score += M >= 1 && M <= 12 ? 2 : -3;
+        if (M >= 1 && M <= 12 && ago >= 0 && ago <= 4) score += 1;
+        if (seps.length === 2 && seps[0] === 3 && seps[1] === 8) score += 1.5; else score -= 0.3 * seps.length;
+        var key = t.L + d;
+        if (!best[key] || best[key].score < score) best[key] = { potLdg: t.L + d.slice(0, 3), dclNum: d.slice(3), score: score, idx: src.idx };
+      });
+    }
+  });
+  return Object.keys(best).map(function (k) { return best[k]; }).sort(function (a, b) { return b.score - a.score; });
+}
+
+function parseDeclaration(text, now) {
   var t = text.toUpperCase();
-  var out = { potLdg: '', dclNum: '', taxId: '', branch: '' };
-  // Declaration no. like A012-06910-12248
-  var m = t.match(/([A-Z])\s*([0-9OQDILSBZG]{3})\s*[-–]\s*([0-9OQDILSBZG]{5})\s*[-–]\s*([0-9OQDILSBZG]{5})/);
-  if (m) { out.potLdg = m[1] + digits(m[2]); out.dclNum = digits(m[3]) + digits(m[4]); }
-  // Tax ID: a 13-digit group (OCR may split it with spaces), preferring one that passes the checksum.
-  // If none passes, keep the first one anyway so the user only fixes the wrong digit (shown red).
+  var out = { potLdg: '', dclNum: '', dclScore: -99, dclLines: null, taxId: '', branch: '' };
+  var dc = findDeclarations(t.split('\n'), now)[0];
+  if (dc && dc.score >= 7) { out.potLdg = dc.potLdg; out.dclNum = dc.dclNum; out.dclScore = dc.score; out.dclLines = dc.idx; }
+  // Tax ID: a 13-digit group (OCR may split it with spaces, some forms print hyphens), preferring one that passes
+  // the checksum. If none passes, keep the first one anyway so the user only fixes the wrong digit (shown red).
   var cands = [];
-  [t, t.replace(/([0-9]) (?=[0-9])/g, '$1')].forEach(function (src) {
+  [t, t.replace(/([0-9]) (?=[0-9])/g, '$1'), t.replace(/([0-9])\s*[-–—]\s*(?=[0-9])/g, '$1')].forEach(function (src) {
     var re = /(^|[^0-9A-Z:])([0-9OQDILSBZG]{13})(?![0-9])/g, g;
     while ((g = re.exec(src))) {
       var id = digits(g[2]);
@@ -86,4 +131,4 @@ function splitDclNo(s) {
   return m ? { potLdg: m[1], dclNum: m[2] } : null;
 }
 
-if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, splitOptions: splitOptions, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, normBranch: normBranch, splitDclNo: splitDclNo };
+if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, splitOptions: splitOptions, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, findDeclarations: findDeclarations, normBranch: normBranch, splitDclNo: splitDclNo };

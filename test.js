@@ -1,0 +1,15 @@
+const L = require('./src/logic.js');
+const fmt = ls => ls ? ls.map(l => `${l.mai}.${l.sub}x${l.units}=${l.amt}`).join(' + ') : 'NULL';
+const cases = [
+  ['IMP', 70, '11.02x1=70'], ['IMP', 75, '11.01x1=5 + 11.02x1=70'], ['IMP', 140, '11.02x2=140'],
+  ['IMP', 150, '11.01x2=10 + 11.02x2=140'], ['IMP', 100, '11.01x6=30 + 11.02x1=70'], ['IMP', 30, '11.01x6=30'], ['IMP', 73, 'NULL'],
+  ['TRN', 570, '07.52x1=500 + 11.02x1=70'], ['TRN', 370, '07.52x1=300 + 11.02x1=70'], ['TRN', 1140, '07.52x2=1000 + 11.02x2=140'],
+  ['TRN', 740, '07.52x2=600 + 11.02x2=140'], ['TRN', 640, '07.52x1=500 + 11.02x2=140'], ['TRN', 70, '11.02x1=70'], ['TRN', 571, 'NULL'],
+];
+let bad = 0;
+for (const [t, v, exp] of cases) { const got = fmt(L.splitTotal(v, t)); if (got !== exp) { bad++; console.log('FAIL', t, v, got, '!=', exp); } }
+console.log('taxId sample valid:', L.taxIdValid('0113568001194'), 'bad digit:', L.taxIdValid('0113568001195'));
+const ocr = `GT ORENOVHA DWJO000023168\nA0I2-0691O-12248\n0113568001194 STJ 000000\nM:36016910000000493 H:1\n615 PACKET`;
+console.log('parse:', JSON.stringify(L.parseDeclaration(ocr)));
+console.log('branch 4->6:', L.normBranch('0001'), 'split:', JSON.stringify(L.splitDclNo('A012-06910-12248')));
+console.log(bad ? `${bad} FAILED` : 'all split cases pass');

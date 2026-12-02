@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1f6b35">
+<title>ใบสั่งเก็บ</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 12px; background: #f3f5f2; color: #1d2a1f; font-size: 16px; max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 18px; margin: 4px 0 10px; display: flex; justify-content: space-between; align-items: center; }
+  .card { background: #fff; border-radius: 12px; padding: 12px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  label { display: block; font-size: 13px; color: #556; margin: 8px 0 3px; }
+  input { width: 100%; padding: 10px; font-size: 18px; border: 1px solid #c8cfc8; border-radius: 8px; font-family: ui-monospace, monospace; }
+  input.bad { border-color: #d33; background: #fff0f0; }
+  input.ok { border-color: #2a8a3e; }
+  .row { display: flex; gap: 8px; } .row > div { flex: 1; }
+  button { padding: 12px; font-size: 16px; border: 0; border-radius: 8px; cursor: pointer; }
+  .big { width: 100%; background: #1f6b35; color: #fff; font-size: 18px; padding: 14px; }
+  .big:disabled { background: #9aa79d; }
+  .cam { background: #e7efe8; color: #1f6b35; width: 100%; font-size: 18px; padding: 14px; }
+  .seg { display: flex; border: 1px solid #1f6b35; border-radius: 8px; overflow: hidden; }
+  .seg button { flex: 1; border-radius: 0; background: #fff; color: #1f6b35; padding: 10px; }
+  .seg button.on { background: #1f6b35; color: #fff; }
+  #split { margin-top: 8px; font-family: ui-monospace, monospace; font-size: 15px; white-space: pre; }
+  #split.bad { color: #d33; }
+  #msg { min-height: 20px; margin: 8px 0; font-size: 14px; }
+  #preview { width: 100%; max-height: 160px; object-fit: contain; margin-top: 8px; display: none; border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td { padding: 6px 4px; border-bottom: 1px solid #eee; }
+  .st-PENDING { color: #b26b00; } .st-DONE { color: #2a8a3e; }
+  .small { padding: 4px 8px; font-size: 12px; background: #eee; }
+  a.bm { display: inline-block; padding: 10px 16px; background: #1f6b35; color: #fff; border-radius: 8px; text-decoration: none; }
+  textarea { width: 100%; height: 70px; font-size: 11px; }
+  .hide { display: none; }
+</style>
+</head>
+<body>
+<h1>ใบสั่งเก็บ — เข้าคิว <button class="small" id="gear">⚙</button></h1>
+
+<div class="card hide" id="settings">
+  <b>ตั้งค่า (ครั้งเดียวต่อเครื่อง)</b>
+  <label>Firebase Database URL</label>
+  <input id="cfgDb" placeholder="https://xxxx-default-rtdb.asia-southeast1.firebasedatabase.app">
+  <label>รหัสคิว</label>
+  <input id="cfgKey">
+  <p><button class="big" id="cfgSave">บันทึก</button></p>
+  <div id="bmBox" class="hide">
+    <b>ติดตั้งปุ่มบนคอม</b><br>
+    <small>กด Ctrl+Shift+B ให้แถบบุ๊กมาร์กโผล่ แล้วลากปุ่มนี้ขึ้นไปวาง:</small><br><br>
+    <a class="bm" id="bm" href="#">กรอกใบสั่งเก็บ</a><br><br>
+    <small>ลากไม่ได้: เพิ่มบุ๊กมาร์กเอง แล้ววางโค้ดนี้ในช่อง URL</small>
+    <textarea id="bmCode" readonly onclick="this.select()"></textarea>
+  </div>
+</div>
+
+<div id="main">
+<div class="card">
+  <input type="file" id="file" accept="image/*" capture="environment" hidden>
+  <button class="cam" id="camBtn">📷 ถ่ายรูปใบขน</button>
+  <img id="preview" alt="">
+  <div id="msg"></div>
+
+  <div class="seg" id="typeSeg">
+    <button data-t="IMP" class="on">ขาเข้า</button>
+    <button data-t="TRN">ผ่านแดน</button>
+  </div>
+
+  <label>เลขใบขน</label>
+  <input id="dcl" placeholder="A012-06910-12248" autocapitalize="characters">
+  <div class="row">
+    <div><label>เลขผู้เสียภาษี</label><input id="tax" inputmode="numeric" maxlength="13"></div>
+    <div style="flex:.55"><label>สาขา</label><input id="brn" inputmode="numeric" maxlength="6"></div>
+  </div>
+  <label>ยอดรวม (บาท)</label>
+  <input id="total" inputmode="numeric" placeholder="เช่น 75 / 570">
+  <div id="split"></div>
+  <p></p>
+  <button class="big" id="save" disabled>บันทึกเข้าคิว</button>
+</div>
+
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <b>ล่าสุด</b><button class="small" id="refresh">รีเฟรช</button>
+  </div>
+  <table id="list"></table>
+</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+/*LOGIC*/
+</script>
+<script>
+var BM_SRC = /*BM*/;
+var $ = function (id) { return document.getElementById(id); };
+var type = 'IMP', worker = null;
+
+// ---- config (stored per device; can also arrive as #db=...&k=...) ----
+var cfg = {};
+try { cfg = JSON.parse(localStorage.getItem('ofcfg') || '{}'); } catch (e) {}
+if (location.hash.length > 1) {
+  var h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('db') && h.get('k')) { cfg = { db: h.get('db').replace(/\/$/, ''), key: h.get('k') }; localStorage.setItem('ofcfg', JSON.stringify(cfg)); }
+  history.replaceState(null, '', location.pathname);
+}
+function Q() { return cfg.db + '/q_' + cfg.key + '/items'; }
+function showSettings(on) {
+  $('settings').classList.toggle('hide', !on);
+  $('cfgDb').value = cfg.db || ''; $('cfgKey').value = cfg.key || '';
+  if (cfg.db && cfg.key) {
+    var code = 'javascript:' + encodeURIComponent(BM_SRC.replace('__DB__', cfg.db).replace('__KEY__', cfg.key));
+    $('bm').href = code; $('bmCode').value = code; $('bmBox').classList.remove('hide');
+  }
+}
+$('gear').onclick = function () { showSettings($('settings').classList.contains('hide')); };
+$('cfgSave').onclick = function () {
+  cfg = { db: $('cfgDb').value.trim().replace(/\/$/, ''), key: $('cfgKey').value.trim() };
+  localStorage.setItem('ofcfg', JSON.stringify(cfg)); showSettings(true); loadList();
+};
+
+async function api(path, opt) {
+  var r = await fetch(Q() + path + '.json', opt);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+async function allItems() {
+  var o = (await api('')) || {};
+  return Object.keys(o).map(function (k) { o[k].id = k; return o[k]; }).sort(function (a, b) { return a.id < b.id ? 1 : -1; });
+}
+
+// ---- form ----
+function msg(t, bad) { $('msg').textContent = t; $('msg').style.color = bad ? '#d33' : '#1d2a1f'; }
+function validate() {
+  var c = { d: splitDclNo($('dcl').value), tax: $('tax').value.replace(/\D/g, ''), brn: normBranch($('brn').value), lines: splitTotal($('total').value, type) };
+  $('dcl').className = c.d ? 'ok' : ($('dcl').value ? 'bad' : '');
+  $('tax').className = taxIdValid(c.tax) ? 'ok' : ($('tax').value ? 'bad' : '');
+  $('brn').className = c.brn.length === 6 ? 'ok' : ($('brn').value ? 'bad' : '');
+  var s = $('split');
+  if (!$('total').value) { s.textContent = ''; s.className = ''; }
+  else if (!c.lines) { s.textContent = 'แตกยอดนี้ตามกฎไม่ได้'; s.className = 'bad'; }
+  else { s.className = ''; s.textContent = c.lines.map(function (l) { return l.mai + '.' + l.sub + ' × ' + l.units + ' = ' + l.amt; }).join('\n'); }
+  var ok = c.d && taxIdValid(c.tax) && c.brn.length === 6 && c.lines;
+  $('save').disabled = !ok;
+  return ok ? c : null;
+}
+['dcl', 'tax', 'brn', 'total'].forEach(function (id) { $(id).addEventListener('input', validate); });
+$('brn').addEventListener('blur', function () { if ($('brn').value) { $('brn').value = normBranch($('brn').value); validate(); } });
+$('typeSeg').addEventListener('click', function (e) {
+  var t = e.target.getAttribute('data-t'); if (!t) return;
+  type = t;
+  [].forEach.call(this.children, function (b) { b.className = b.getAttribute('data-t') === t ? 'on' : ''; });
+  validate();
+});
+
+// ---- camera + OCR ----
+$('camBtn').onclick = function () { $('file').click(); };
+$('file').addEventListener('change', function () {
+  var f = this.files[0]; if (!f) return;
+  $('preview').src = URL.createObjectURL(f); $('preview').style.display = 'block';
+  runOcr(f); this.value = '';
+});
+function cropTop(file) {
+  return new Promise(function (res) {
+    var img = new Image();
+    img.onload = function () {
+      var w = Math.min(img.width, 1800), sc = w / img.width, h = Math.round(img.height * 0.42 * sc);
+      var c = document.createElement('canvas'); c.width = w; c.height = h;
+      var x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.4)';
+      x.drawImage(img, 0, 0, img.width, img.height * 0.42, 0, 0, w, h);
+      res(c);
+    };
+    img.src = URL.createObjectURL(file);
+  });
+}
+async function runOcr(file) {
+  try {
+    msg('กำลังอ่านรูป… (ครั้งแรกจะนานหน่อย)');
+    if (!worker) {
+      worker = await Tesseract.createWorker('eng');
+      await worker.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-:/. ' });
+    }
+    var r = await worker.recognize(await cropTop(file));
+    var p = parseDeclaration(r.data.text);
+    if (p.potLdg) $('dcl').value = p.potLdg + '-' + p.dclNum.slice(0, 5) + '-' + p.dclNum.slice(5);
+    if (p.taxId) $('tax').value = p.taxId;
+    if (p.branch) $('brn').value = p.branch;
+    var miss = [];
+    if (!p.potLdg) miss.push('เลขใบขน'); if (!p.taxId) miss.push('เลขผู้เสียภาษี'); if (!p.branch) miss.push('สาขา');
+    msg(miss.length ? 'อ่านไม่ได้: ' + miss.join(', ') + ' — พิมพ์เองได้' : 'อ่านครบ ตรวจแล้วใส่ยอดรวม', miss.length > 0);
+    validate(); $('total').focus();
+  } catch (e) { msg('อ่านรูปไม่สำเร็จ: ' + e.message, true); }
+}
+
+// ---- queue ----
+$('save').onclick = async function () {
+  var c = validate(); if (!c) return;
+  $('save').disabled = true; msg('กำลังบันทึก…');
+  try {
+    var items = await allItems();
+    if (items.some(function (x) { return x.status === 'PENDING' && x.potLdg === c.d.potLdg && x.dclNum === c.d.dclNum; }))
+      throw new Error('ใบขนนี้อยู่ในคิวแล้ว');
+    var it = { created: new Date().toISOString(), type: type, potLdg: c.d.potLdg, dclNum: c.d.dclNum, taxId: c.tax,
+               branch: c.brn, total: Math.round(Number($('total').value)), lines: c.lines, status: 'PENDING' };
+    await api('/' + Date.now(), { method: 'PUT', body: JSON.stringify(it) });
+    msg('✓ เข้าคิวแล้ว: ' + it.potLdg + '-' + it.dclNum);
+    ['dcl', 'tax', 'brn', 'total'].forEach(function (id) { $(id).value = ''; });
+    $('preview').style.display = 'none';
+    loadList();
+  } catch (e) { msg('บันทึกไม่ได้: ' + e.message, true); }
+  validate();
+};
+async function loadList() {
+  if (!cfg.db || !cfg.key) { showSettings(true); return; }
+  try {
+    var items = await allItems(), weekAgo = Date.now() - 7 * 864e5;
+    // tidy: drop finished items older than 7 days
+    items.filter(function (x) { return x.status === 'DONE' && Number(x.id) < weekAgo; })
+         .forEach(function (x) { api('/' + x.id, { method: 'DELETE' }); });
+    $('list').innerHTML = items.slice(0, 40).map(function (r) {
+      var btn = r.status === 'DONE'
+        ? '<button class="small" onclick="act(\'' + r.id + '\',\'PENDING\')">คิวใหม่</button>'
+        : '<button class="small" onclick="act(\'' + r.id + '\',null)">ลบ</button>';
+      return '<tr><td>' + (r.type === 'TRN' ? 'ผ่านแดน ' : '') + r.potLdg + '-' + r.dclNum + '</td><td>' + r.total +
+        '</td><td class="st-' + r.status + '">' + (r.status === 'DONE' ? 'เสร็จ' : 'รอ') + '</td><td>' + btn + '</td></tr>';
+    }).join('');
+  } catch (e) { msg('โหลดคิวไม่ได้: ' + e.message, true); }
+}
+async function act(id, status) {
+  if (status) await api('/' + id, { method: 'PATCH', body: JSON.stringify({ status: status }) });
+  else await api('/' + id, { method: 'DELETE' });
+  loadList();
+}
+$('refresh').onclick = loadList;
+if ('serviceWorker' in navigator) { /* no offline cache needed */ }
+loadList();
+</script>
+</body>
+</html>

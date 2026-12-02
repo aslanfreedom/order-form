@@ -39,6 +39,24 @@
     b.onclick = function () { b.remove(); };
   };
 
+  // Receipt description, read from the same list the system's search popup shows
+  async function desc(mai, sub) {
+    try {
+      var p = new URLSearchParams({ rtnFrm: 'frmIMPE4160', rtnFld_1: 'rctMaiCde', rtnFld_2: 'rctSubCde', rtnFld_3: 'rctDsc',
+        rctMaiCdeSrh: mai, rctSubCdeSrh: sub, chkAct: 'N', act: 'INQ', callbackRow: '0', callbackFunctionName: 'callIMPE4160' });
+      var r = await w.fetch('/IMP/Ent/ReceiptListServlet', { method: 'POST', body: p, credentials: 'include' });
+      var buf = await r.arrayBuffer();
+      var html = new TextDecoder(/utf-8/i.test(r.headers.get('content-type') || '') ? 'utf-8' : 'windows-874').decode(buf);
+      var rows = new DOMParser().parseFromString(html, 'text/html').querySelectorAll('tr');
+      var re = new RegExp('^' + mai + '\\s*\\.\\s*' + sub + '\\s+(.+)$');
+      for (var k = 0; k < rows.length; k++) {
+        var m = rows[k].textContent.replace(/\s+/g, ' ').trim().match(re);
+        if (m) return m[1];
+      }
+    } catch (e) {}
+    return '';
+  }
+
   async function fill(it, left) {
     var warn = [], i, l;
     banner('กำลังกรอก ' + it.potLdg + '-' + it.dclNum + ' …');
@@ -55,10 +73,13 @@
       }
       set(A('rctMaiCde')[i], l.mai);
       set(A('rctSubCde')[i], l.sub);
-      // the system looks the code up asynchronously; wait before touching the next row
-      if (!(await until(function () {
-        return A('rctDsc')[i].value && A('rctMaiCde')[i].value === l.mai && A('rctSubCde')[i].value === l.sub;
-      }, 6000))) warn.push('รหัส ' + l.mai + '.' + l.sub + ' ไม่ขึ้นคำอธิบาย');
+      // the system may run its own lookup popup (blocked when run from a bookmark); let it settle
+      await sleep(800);
+      if (A('rctMaiCde')[i].value !== l.mai || A('rctSubCde')[i].value !== l.sub) {
+        A('rctMaiCde')[i].value = l.mai; A('rctSubCde')[i].value = l.sub;
+      }
+      if (!A('rctDsc')[i].value) A('rctDsc')[i].value = await desc(l.mai, l.sub);
+      if (!A('rctDsc')[i].value) warn.push('รหัส ' + l.mai + '.' + l.sub + ' ไม่ขึ้นคำอธิบาย');
       set(A('dtyAmt')[i], String(l.amt));
     }
     set(F('totTax'), String(it.total));

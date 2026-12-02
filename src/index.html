@@ -180,8 +180,9 @@ async function runOcr(file) {
       await worker.setParameters({ tessedit_pageseg_mode: ps[0] });
       var q = parseDeclaration((await worker.recognize(c)).data.text);
       if (!p.potLdg && q.potLdg) { p.potLdg = q.potLdg; p.dclNum = q.dclNum; }
-      if (!taxIdValid(p.taxId) && q.taxId) { p.taxId = q.taxId; if (q.branch) p.branch = q.branch; }
-      if (!p.branch && q.branch) p.branch = q.branch;
+      if (!taxIdValid(p.taxId) && q.taxId) { p.taxId = q.taxId; p.branch = taxIdValid(q.taxId) ? q.branch : ''; }
+      // branch has no checksum: only trust one read on the same line as a valid tax ID
+      if (!p.branch && q.branch && taxIdValid(q.taxId) && q.taxId === p.taxId) p.branch = q.branch;
       if (p.potLdg && taxIdValid(p.taxId) && p.branch) break;
       msg('กำลังอ่านรูป… รอบ ' + (i + 2));
     }

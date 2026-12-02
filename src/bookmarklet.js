@@ -39,10 +39,7 @@
     var all = (await r.json()) || {};
   } catch (e) { alert('ต่อคิวไม่ได้ — เช็กอินเทอร์เน็ต'); return; }
   // e-Import (/IMP/) takes import items, e-Transition (/TMS/) takes transit items
-  var cf = top.frames['frameset'] || top.frames[2];
-  var m = null;
-  try { m = cf && cf.location.pathname.match(/^\/(IMP|TMS)\//); } catch (e) {}
-  m = m || top.location.pathname.match(/^\/(IMP|TMS)\//);
+  var m = top.location.pathname.match(/^\/(IMP|TMS)\//);
   if (!m) { alert('เปิดระบบ e-Import หรือ e-Transition ก่อน แล้วกดบุ๊กมาร์กอีกครั้ง'); return; }
   var SYS = m[1], TYPE = SYS === 'TMS' ? 'TRN' : 'IMP';
   var pending = Object.keys(all).map(function (k) { var x = all[k]; x.id = k; return x; })
@@ -87,25 +84,12 @@
     if (!it) return;
   }
   if (it.type !== TYPE) {
-    // picked an item of the other system: swap the frames to that system in place, so this click carries on
+    // picked an item of the other system: go there and fill it on the next click
     var OTHER = SYS === 'TMS' ? 'IMP' : 'TMS', name = OTHER === 'TMS' ? 'e-Transition (ผ่านแดน)' : 'e-Import (ขาเข้า)';
-    banner('กำลังเปิด ' + name + ' …');
-    try { await fetch('/' + OTHER + '/indexFrame.jsp', { credentials: 'include' }); } catch (e) {} // sets up that system's session
-    try { top.frames['head'].location.href = '/' + OTHER + '/frameHeader.jsp?vaPgeNme=' + encodeURIComponent('Order\u00a0Form'); } catch (e) {}
-    try { top.frames['contents'].location.href = '/' + OTHER + '/frameMenu.jsp'; } catch (e) {}
-    cf.location.href = '/' + OTHER + '/Ent/' + OTHER + 'E4160.jsp';
-    var switched = await until(function () {
-      try { var x = find(top, 'NEW'); return x && x.location.pathname.indexOf('/' + OTHER + '/') === 0 && x.document.readyState === 'complete'; } catch (e) { return false; }
-    }, 10000);
-    if (!switched) {
-      // fallback: open the other system in the whole tab and fill this item on the next click
-      store('ofPick', it.id);
-      alert('เปิด ' + name + ' ให้ — กดบุ๊กมาร์กอีกครั้งเมื่อหน้าโหลดเสร็จ แล้วจะกรอกใบนี้ให้เลย');
-      top.location.href = '/' + OTHER + '/indexFrame.jsp';
-      return;
-    }
-    try { top.document.title = top.frames['frameset'].document.title || top.document.title; } catch (e) {}
-    SYS = OTHER; TYPE = it.type; w = null;
+    store('ofPick', it.id);
+    alert('ใบนี้เป็นของ ' + name + '\nจะเปิด ' + name + ' ให้ — กดบุ๊กมาร์กอีกครั้งเมื่อหน้าโหลดเสร็จ แล้วจะกรอกใบนี้ให้เลย');
+    top.location.href = '/' + OTHER + '/indexFrame.jsp';
+    return;
   }
   var left = pending.filter(function (x) { return x.type === TYPE; }).length;
 

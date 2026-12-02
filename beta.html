@@ -390,12 +390,12 @@ async function ocrPass(src, ps) {
   var q = parseDeclaration(texts.join('\n')), taxBox = null;
   // Several tax IDs can be on a sheet (importer, customs broker, letterhead). The importer's is the one with
   // "สาขา ……" after it that sits highest on the page.
-  var top = null;
+  var hi = null;
   if (lines.length) texts.forEach(function (t, k) {
     var lq = parseDeclaration(t), b = lines[k].bbox;
-    if (taxIdValid(lq.taxId) && lq.branch && b && (!top || b.y0 < top.y)) top = { q: lq, k: k, y: b.y0 };
+    if (taxIdValid(lq.taxId) && lq.branch && b && (!hi || b.y0 < hi.y)) hi = { q: lq, k: k, y: b.y0 };
   });
-  if (top) { q.taxId = top.q.taxId; q.branch = top.q.branch; taxBox = unionBox(lines, [top.k], sc); }
+  if (hi) { q.taxId = hi.q.taxId; q.branch = hi.q.branch; taxBox = unionBox(lines, [hi.k], sc); }
   else if (q.taxId) texts.forEach(function (t, k) { if (!taxBox && t.replace(/[\s\-–—]/g, '').indexOf(q.taxId) >= 0) taxBox = unionBox(lines, [k], sc); });
   return { q: q, dclBox: q.dclLines && lines.length ? unionBox(lines, q.dclLines, sc) : null, taxBox: taxBox };
 }

@@ -1,5 +1,5 @@
 # python3 tools/make_icon.py  -> icons/*.png  (a declaration sheet on customs green)
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 import os
 
 S = 1024
@@ -29,12 +29,15 @@ for i, w in enumerate((150, 170, 110)):
     yy = y0 + 172 + i * 90
     d.line([(x0 + 310, yy), (x0 + 310 + w, yy)], fill=(120, 140, 125), width=14)
 
-# label
-font = ImageFont.truetype('/usr/share/fonts/opentype/tlwg/Loma-Bold.otf', 210)
-txt = 'ใบขน'
-bb = d.textbbox((0, 0), txt, font=font)
-tx = (x0 + x1) / 2 - (bb[2] + bb[0]) / 2
-d.text((tx, y0 + 450), txt, font=font, fill=GREEN)
+# lower item table (no text on the icon)
+d.rectangle([x0 + 50, y0 + 450, x1 - 50, y1 - 70], outline=LINE, width=10)
+for yy in (y0 + 523, y0 + 596):
+    d.line([(x0 + 50, yy), (x1 - 50, yy)], fill=LINE, width=8)
+for xx in (x0 + 190, x0 + 370):
+    d.line([(xx, y0 + 450), (xx, y1 - 70)], fill=LINE, width=8)
+for i in range(3):
+    yy = y0 + 487 + i * 73
+    d.line([(x0 + 400, yy), (x1 - 90, yy)], fill=(120, 140, 125), width=14)
 
 os.makedirs('icons', exist_ok=True)
 for n in (180, 192, 512):

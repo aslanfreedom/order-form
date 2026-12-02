@@ -441,14 +441,15 @@ var dclWarn = false;
 async function runOcr(file) {
   try {
     msg('กำลังอ่านรูป… (ครั้งแรกจะนานหน่อย)'); dclWarn = false; showCrop('dclCrop'); showCrop('taxCrop');
+    ['dcl', 'tax', 'brn'].forEach(function (id) { $(id).value = ''; }); validate(); // never keep values from the previous photo
     if (!worker) worker = await Tesseract.createWorker('eng');
     var src = await loadImg(file), res = await readPhoto(src);
-    if (!res.p.potLdg && !res.p.taxId) {
+    if (!res.p.potLdg && !taxIdValid(res.p.taxId)) {
       // nothing found: the sheet may have been photographed sideways
       for (var deg of [90, 270]) {
         msg('ลองหมุนรูป…');
         var rs = rotated(src, deg), rr = await readPhoto(rs, 2);
-        if (rr.p.potLdg || rr.p.taxId) { src = rs; res = rr; break; }
+        if (rr.p.potLdg || taxIdValid(rr.p.taxId)) { src = rs; res = rr; break; }
       }
     }
     var p = res.p;

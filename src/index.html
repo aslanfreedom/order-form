@@ -193,12 +193,15 @@ function validate() {
 }
 ['dcl', 'tax', 'brn', 'total'].forEach(function (id) { $(id).addEventListener('input', validate); });
 $('brn').addEventListener('blur', function () { if ($('brn').value) { $('brn').value = normBranch($('brn').value); validate(); } });
-$('typeSeg').addEventListener('click', function (e) {
-  var t = e.target.getAttribute('data-t'); if (!t) return;
+function setType(t) {
   type = t;
-  [].forEach.call(this.children, function (b) { b.className = b.getAttribute('data-t') === t ? 'on' : ''; });
+  [].forEach.call($('typeSeg').children, function (b) { b.className = b.getAttribute('data-t') === t ? 'on' : ''; });
   validate();
-});
+}
+$('typeSeg').addEventListener('click', function (e) { var t = e.target.getAttribute('data-t'); if (t) setType(t); });
+// 5th character of the declaration number: 0 = import, 2 = transit
+function typeFromDcl(dclNum) { return dclNum[0] === '0' ? 'IMP' : dclNum[0] === '2' ? 'TRN' : ''; }
+$('dcl').addEventListener('input', function () { var d = splitDclNo(this.value), t = d && typeFromDcl(d.dclNum); if (t && t !== type) setType(t); });
 
 // ---- camera + OCR ----
 $('camBtn').onclick = function () { $('file').click(); };
@@ -234,6 +237,8 @@ async function runOcr(file) {
       if (p.potLdg && taxIdValid(p.taxId) && p.branch) break;
       msg('กำลังอ่านรูป… รอบ ' + (i + 2));
     }
+    var t = p.dclNum && typeFromDcl(p.dclNum);
+    if (t && t !== type) setType(t);
     if (p.potLdg && type === 'IMP') p.potLdg = 'A' + p.potLdg.slice(1); // import declarations always start with A
     if (p.potLdg) $('dcl').value = p.potLdg + '-' + p.dclNum.slice(0, 5) + '-' + p.dclNum.slice(5);
     if (p.taxId) $('tax').value = p.taxId;

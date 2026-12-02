@@ -36,26 +36,47 @@
     var r = await fetch(Q + '.json?_=' + Date.now());
     var all = (await r.json()) || {};
   } catch (e) { alert('ต่อคิวไม่ได้ — เช็กอินเทอร์เน็ต'); return; }
-  var w = formWin(), sys = find(top, 'NEW') || w;
   // e-Import (/IMP/) takes import items, e-Transition (/TMS/) takes transit items
-  var TYPE = sys && /^\/TMS\//.test(sys.location.pathname) ? 'TRN' : 'IMP';
-  var list = Object.keys(all).map(function (k) { var x = all[k]; x.id = k; return x; })
-    .filter(function (x) { return x.status === 'PENDING' && x.type === TYPE; })
+  var m = top.location.pathname.match(/^\/(IMP|TMS)\//);
+  if (!m) { alert('เปิดระบบ e-Import หรือ e-Transition ก่อน แล้วกดบุ๊กมาร์กอีกครั้ง'); return; }
+  var SYS = m[1], TYPE = SYS === 'TMS' ? 'TRN' : 'IMP';
+  var pending = Object.keys(all).map(function (k) { var x = all[k]; x.id = k; return x; })
+    .filter(function (x) { return x.status === 'PENDING'; })
     .sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+  var list = pending.filter(function (x) { return x.type === TYPE; });
+  var w = formWin();
 
   // catch-up: the form on screen is a saved order for a queued declaration -> mark it done
   if (w && val(w, 'ordNum')) {
     var saved = list.filter(function (x) { return x.potLdg === val(w, 'potLdg') && x.dclNum === val(w, 'dclNum'); })[0];
     if (saved) { markDone(saved.id, val(w, 'ordNum')); list = list.filter(function (x) { return x !== saved; }); }
   }
-  if (!list.length) { banner('✓ ไม่มีใบ' + (TYPE === 'TRN' ? 'ผ่านแดน' : 'ขนขาเข้า') + 'รอในคิว').onclick = function () { this.remove(); }; return; }
+  if (!list.length) {
+    // nothing for this system: if the other system has items, go there (the bookmark must be clicked again after it loads)
+    var others = pending.filter(function (x) { return x.type !== TYPE; });
+    if (others.length) {
+      var OTHER = SYS === 'TMS' ? 'IMP' : 'TMS', name = OTHER === 'TMS' ? 'e-Transition (ผ่านแดน)' : 'e-Import (ขาเข้า)';
+      alert('ใบที่รอในคิวเป็นของ ' + name + ' ' + others.length + ' ใบ\nจะเปิด ' + name + ' ให้ — กดบุ๊กมาร์กอีกครั้งเมื่อหน้าโหลดเสร็จ');
+      top.location.href = '/' + OTHER + '/indexFrame.jsp';
+      return;
+    }
+    var b0 = banner('✓ ไม่มีใบรอในคิว'); if (b0) b0.onclick = function () { this.remove(); }; else alert('✓ ไม่มีใบรอในคิว');
+    return;
+  }
+  // open this system's Order Form page if another page is showing (same as clicking the menu)
+  if (!w && !find(top, 'ordNumSrh')) {
+    var cf = top.frames['frameset'] || top.frames[2];
+    cf.location.href = '/' + SYS + '/Ent/' + SYS + 'E4160.jsp';
+    try { top.frames['head'].location.href = '/' + SYS + '/frameHeader.jsp?vaPgeNme=' + encodeURIComponent('Order\u00a0Form'); } catch (e) {}
+    if (!(await until(function () { var x = find(top, 'NEW'); return x && x.document.readyState === 'complete'; }, 10000))) { alert('เปิดหน้า Order Form ไม่ได้ ลองเปิดจากเมนูเอง'); return; }
+  }
 
   var dirty = w && (val(w, 'cmpTaxNum') || val(w, 'dclNum') || w.document.getElementsByName('rctMaiCde').length > 1 || val(w, 'rctMaiCde'));
   if (w && dirty && !val(w, 'ordNum')) { alert('ฟอร์มมีข้อมูลที่ยังไม่บันทึก — กด Update หรือ Clear ก่อน'); return; }
   if (!w || dirty) {
     // no blank form yet (search page, or an order that was just saved): press New
     var s0 = find(top, 'NEW');
-    if (!s0) { alert('เปิดหน้า Order Form ก่อน'); return; }
+    if (!s0) { alert('หาปุ่ม New ในหน้า Order Form ไม่เจอ'); return; }
     var oldDoc = s0.document;
     s0.document.getElementsByName('NEW')[0].click();
     var fresh = await until(function () { var x = formWin(); return x && x.document !== oldDoc && x.document.readyState === 'complete'; }, 10000);

@@ -35,9 +35,8 @@
   .opt i { font-style: normal; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #9aa79d; flex: none; }
   .opt.on i { border-color: #1f6b35; background: radial-gradient(#1f6b35 45%, transparent 50%); }
   .opt .t { font-size: 12px; color: #667; }
-  .seg { display: flex; border: 1px solid #1f6b35; border-radius: 8px; overflow: hidden; }
-  .seg button { flex: 1; border-radius: 0; background: #fff; color: #1f6b35; padding: 10px; }
-  .seg button.on { background: #1f6b35; color: #fff; }
+  .badge { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 10px; font-size: 12px; color: #fff; background: #1f6b35; }
+  .badge.trn { background: #b26b00; } .badge.bad { background: #d33; }
   #split.bad { color: #d33; margin-top: 8px; }
   #msg { min-height: 20px; margin: 8px 0; font-size: 14px; }
   #preview { width: 100%; max-height: 160px; object-fit: contain; margin-top: 8px; display: none; border-radius: 8px; }
@@ -81,12 +80,7 @@
   <img id="preview" alt="">
   <div id="msg"></div>
 
-  <div class="seg" id="typeSeg">
-    <button data-t="IMP" class="on">ขาเข้า</button>
-    <button data-t="TRN">ผ่านแดน</button>
-  </div>
-
-  <label>เลขใบขน</label>
+  <label>เลขใบขน <span id="typeBadge"></span></label>
   <input id="dcl" placeholder="A012-06910-12248" autocapitalize="characters">
   <div class="row">
     <div><label>เลขผู้เสียภาษี</label><input id="tax" inputmode="numeric" maxlength="13"></div>
@@ -202,7 +196,7 @@ if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, sp
 </script>
 <script>
 var $ = function (id) { return document.getElementById(id); };
-var type = 'IMP', worker = null;
+var type = '', worker = null; // 'IMP' or 'TRN', taken from the declaration number
 
 // ---- config (stored per device; can also arrive as #k=KEY or #db=...&k=KEY) ----
 // The hash is left in the address on purpose: "Add to Home Screen" saves the current address,
@@ -267,30 +261,30 @@ $('split').addEventListener('click', function (e) {
   var b = e.target.closest('.opt'); if (!b) return;
   optIdx = Number(b.getAttribute('data-k')); validate();
 });
+// 5th character of the declaration number: 0 = import, 2 = transit
+function typeFromDcl(dclNum) { return dclNum[0] === '0' ? 'IMP' : dclNum[0] === '2' ? 'TRN' : ''; }
 function validate() {
+  var dd = splitDclNo($('dcl').value);
+  type = dd ? typeFromDcl(dd.dclNum) : '';
+  var tb = $('typeBadge');
+  tb.className = 'badge' + (type === 'TRN' ? ' trn' : !type && dd ? ' bad' : '');
+  tb.textContent = type === 'IMP' ? 'ขาเข้า' : type === 'TRN' ? 'ผ่านแดน' : dd ? 'หลักที่ 5 ต้องเป็น 0 หรือ 2' : '';
+  tb.style.display = tb.textContent ? '' : 'none';
   var key = type + '|' + $('total').value;
   if (key !== lastKey) { optIdx = 0; lastKey = key; }
-  var opts = splitOptions($('total').value, type, 3);
+  var opts = type ? splitOptions($('total').value, type, 3) : [];
   var c = { d: splitDclNo($('dcl').value), tax: $('tax').value.replace(/\D/g, ''), brn: normBranch($('brn').value), lines: opts[optIdx] || null };
-  $('dcl').className = c.d ? 'ok' : ($('dcl').value ? 'bad' : '');
+  $('dcl').className = c.d && type ? 'ok' : ($('dcl').value ? 'bad' : '');
   $('tax').className = taxIdValid(c.tax) ? 'ok' : ($('tax').value ? 'bad' : '');
   $('brn').className = c.brn.length === 6 ? 'ok' : ($('brn').value ? 'bad' : '');
   renderSplit(opts);
-  var ok = c.d && taxIdValid(c.tax) && c.brn.length === 6 && c.lines;
+  if (!type && $('total').value) { $('split').className = 'bad'; $('split').textContent = 'ใส่เลขใบขนก่อน — ประเภทและรหัสดูจากเลขใบขน'; }
+  var ok = type && c.d && taxIdValid(c.tax) && c.brn.length === 6 && c.lines;
   $('save').disabled = !ok;
   return ok ? c : null;
 }
 ['dcl', 'tax', 'brn', 'total'].forEach(function (id) { $(id).addEventListener('input', validate); });
 $('brn').addEventListener('blur', function () { if ($('brn').value) { $('brn').value = normBranch($('brn').value); validate(); } });
-function setType(t) {
-  type = t;
-  [].forEach.call($('typeSeg').children, function (b) { b.className = b.getAttribute('data-t') === t ? 'on' : ''; });
-  validate();
-}
-$('typeSeg').addEventListener('click', function (e) { var t = e.target.getAttribute('data-t'); if (t) setType(t); });
-// 5th character of the declaration number: 0 = import, 2 = transit
-function typeFromDcl(dclNum) { return dclNum[0] === '0' ? 'IMP' : dclNum[0] === '2' ? 'TRN' : ''; }
-$('dcl').addEventListener('input', function () { var d = splitDclNo(this.value), t = d && typeFromDcl(d.dclNum); if (t && t !== type) setType(t); });
 
 // ---- camera + OCR ----
 $('camBtn').onclick = function () { $('file').click(); };
@@ -326,9 +320,7 @@ async function runOcr(file) {
       if (p.potLdg && taxIdValid(p.taxId) && p.branch) break;
       msg('กำลังอ่านรูป… รอบ ' + (i + 2));
     }
-    var t = p.dclNum && typeFromDcl(p.dclNum);
-    if (t && t !== type) setType(t);
-    if (p.potLdg && type === 'IMP') p.potLdg = 'A' + p.potLdg.slice(1); // import declarations always start with A
+    if (p.potLdg && typeFromDcl(p.dclNum) === 'IMP') p.potLdg = 'A' + p.potLdg.slice(1); // import declarations always start with A
     if (p.potLdg) $('dcl').value = p.potLdg + '-' + p.dclNum.slice(0, 5) + '-' + p.dclNum.slice(5);
     if (p.taxId) $('tax').value = p.taxId;
     if (p.branch) $('brn').value = p.branch;

@@ -49,15 +49,21 @@ function parseDeclaration(text) {
   // Declaration no. like A012-06910-12248
   var m = t.match(/([A-Z])\s*([0-9OQDILSBZG]{3})\s*[-–]\s*([0-9OQDILSBZG]{5})\s*[-–]\s*([0-9OQDILSBZG]{5})/);
   if (m) { out.potLdg = m[1] + digits(m[2]); out.dclNum = digits(m[3]) + digits(m[4]); }
-  // Tax ID: standalone 13-digit group passing checksum, branch = next 4-6 digit group
-  var re = /(^|[^0-9A-Z])([0-9OQDILSBZG]{13})(?![0-9])/g, g;
-  while ((g = re.exec(t))) {
-    var id = digits(g[2]);
-    if (!/^\d{13}$/.test(id) || !taxIdValid(id)) continue;
-    out.taxId = id;
-    var after = t.slice(re.lastIndex, re.lastIndex + 40).match(/(^|[^0-9])([0-9OQD]{6}|[0-9OQD]{4})(?![0-9])/);
+  // Tax ID: a 13-digit group (OCR may split it with spaces), preferring one that passes the checksum.
+  // If none passes, keep the first one anyway so the user only fixes the wrong digit (shown red).
+  var cands = [];
+  [t, t.replace(/([0-9]) (?=[0-9])/g, '$1')].forEach(function (src) {
+    var re = /(^|[^0-9A-Z:])([0-9OQDILSBZG]{13})(?![0-9])/g, g;
+    while ((g = re.exec(src))) {
+      var id = digits(g[2]);
+      if (/^\d{13}$/.test(id)) cands.push({ id: id, rest: src.slice(re.lastIndex, re.lastIndex + 40) });
+    }
+  });
+  var pick = cands.filter(function (c) { return taxIdValid(c.id); })[0] || cands[0];
+  if (pick) {
+    out.taxId = pick.id;
+    var after = pick.rest.match(/(^|[^0-9])([0-9OQD]{6}|[0-9OQD]{4})(?![0-9])/);
     if (after) out.branch = normBranch(digits(after[2]));
-    break;
   }
   return out;
 }

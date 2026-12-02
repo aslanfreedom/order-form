@@ -106,15 +106,28 @@ function parseDeclaration(text, now) {
   var pick = cands.filter(function (c) { return taxIdValid(c.id); })[0] || cands[0];
   if (pick) {
     out.taxId = pick.id;
-    // branch is on the same line; the Thai word "สาขา" before it is sometimes read as digits (e.g. "@1911"),
-    // so prefer a 6-digit group, else the last 4-digit group on that line
-    var line = pick.rest.split('\n')[0];
-    var six = line.match(/(^|[^0-9])([0-9OQD]{6})(?![0-9])/);
-    var fours = line.match(/[0-9OQD]{4}(?![0-9])/g);
-    if (six) out.branch = digits(six[2]);
-    else if (fours) out.branch = normBranch(digits(fours[fours.length - 1]));
+    out.branch = branchFrom(pick.rest);
   }
   return out;
+}
+
+// Branch no. after a tax ID (same line, or the cell beside it). Printed as 6 digits or just the last few
+// (e.g. 000000, 00070), so it's left-padded to 6. Its label (สาขา / ลำดับที่) is often read as junk — sometimes
+// digits like 131 / 1911, sometimes glued on (8131000000). Real branch numbers start with 0 or are 5+ digits;
+// label junk is 1-4 digits not starting with 0. Glued runs keep their longest tail (≤6) that starts with 0.
+// Takes the last such token among the next three; stops at an amount (has . or ,).
+function branchFrom(text) {
+  var toks = String(text).split('\n')[0].trim().split(/\s+/).slice(0, 3), b = '';
+  for (var i = 0; i < toks.length; i++) {
+    if (/[.,]/.test(toks[i])) break;
+    var t = toks[i].replace(/^[^0-9A-Z]+|[^0-9A-Z]+$/g, '');
+    if (!/^[0-9OQD]+$/.test(t)) continue;
+    t = digits(t);
+    if (t.length > 6) {
+      for (var n = 6; n >= 1; n--) if (t.slice(-n)[0] === '0') { b = t.slice(-n); break; }
+    } else if (t[0] === '0' || t.length >= 5) b = t;
+  }
+  return b ? normBranch(b) : '';
 }
 
 function normBranch(b) {
@@ -131,4 +144,4 @@ function splitDclNo(s) {
   return m ? { potLdg: m[1], dclNum: m[2] } : null;
 }
 
-if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, splitOptions: splitOptions, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, findDeclarations: findDeclarations, normBranch: normBranch, splitDclNo: splitDclNo };
+if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, splitOptions: splitOptions, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, findDeclarations: findDeclarations, normBranch: normBranch, branchFrom: branchFrom, splitDclNo: splitDclNo };

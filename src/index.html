@@ -112,7 +112,6 @@
 /*LOGIC*/
 </script>
 <script>
-var BM_SRC = /*BM*/;
 var $ = function (id) { return document.getElementById(id); };
 var type = 'IMP', worker = null;
 
@@ -132,7 +131,10 @@ function showSettings(on) {
   $('settings').classList.toggle('hide', !on);
   $('cfgDb').value = cfg.db || ''; $('cfgKey').value = cfg.key || '';
   if (cfg.db && cfg.key) {
-    var code = 'javascript:' + encodeURIComponent(BM_SRC.replace('__DB__', cfg.db).replace('__KEY__', cfg.key));
+    // tiny loader: sets the queue URL, then loads the latest bm.js from this site (so the bookmark never needs reinstalling)
+    var base = location.origin + location.pathname.replace(/[^\/]*$/, '');
+    var code = "javascript:(function(){window.__OFQ='" + Q() + "';var d=document,s=d.createElement('script');" +
+      "s.src='" + base + "bm.js?'+Date.now();(d.head||d.documentElement).appendChild(s)})()";
     $('bm').href = code; $('bmCode').value = code; $('bmBox').classList.remove('hide');
   }
 }

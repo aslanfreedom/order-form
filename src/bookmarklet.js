@@ -1,5 +1,8 @@
+// Served as bm.js and loaded by the bookmark (a tiny loader that sets window.__OFQ to the queue URL).
+// Editing this file updates every installed bookmark — no reinstall needed.
 (async function () {
-  var Q = '__DB__/q___KEY__/items';
+  var Q = window.__OFQ;
+  if (!Q) { alert('บุ๊กมาร์กไม่มีรหัสคิว — ติดตั้งใหม่จากหน้าแอป (⚙)'); return; }
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   var until = async function (fn, ms) {
     for (var t = 0; t < ms; t += 150) { if (fn()) return true; await sleep(150); }
@@ -10,34 +13,57 @@
     for (var i = 0; i < w.frames.length; i++) { var r = find(w.frames[i], name); if (r) return r; }
     return null;
   }
-  var w = find(top, 'cmpTaxNum');
-  var F0 = function (n) { return w.document.getElementsByName(n)[0]; };
-  var dirty = w && (F0('cmpTaxNum').value || F0('dclNum').value || w.document.getElementsByName('rctMaiCde').length > 1 || w.document.getElementsByName('rctMaiCde')[0].value);
-  if (w && dirty && !F0('ordNum').value) { alert('ฟอร์มมีข้อมูลที่ยังไม่บันทึก — กด Update หรือ Clear ก่อน'); return; }
+  var formWin = function () { return find(top, 'cmpTaxNum'); };
+  var val = function (w, n) { var e = w && w.document.getElementsByName(n)[0]; return e ? e.value : ''; };
+  var patch = function (id, data) {
+    return fetch(Q + '/' + id + '.json', { method: 'PATCH', keepalive: true, body: JSON.stringify(data) });
+  };
+  var markDone = function (id, ordNum) {
+    return patch(id, { status: 'DONE', doneAt: new Date().toISOString(), ordNum: ordNum || '' });
+  };
+  // banner lives in the form frame; it is redrawn after the frame reloads
+  var banner = function (html, bad) {
+    var w = formWin() || find(top, 'NEW'); if (!w) return null;
+    var d = w.document, b = d.getElementById('__ofb') || d.body.appendChild(d.createElement('div'));
+    b.id = '__ofb';
+    b.style.cssText = 'position:fixed;top:4px;right:4px;z-index:99999;padding:8px 12px;border-radius:6px;font:14px sans-serif;max-width:380px;color:#fff;background:' + (bad ? '#c62828' : '#1f6b35');
+    b.innerHTML = html;
+    return b;
+  };
+
+  // ---- queue ----
+  try {
+    var r = await fetch(Q + '.json?_=' + Date.now());
+    var all = (await r.json()) || {};
+  } catch (e) { alert('ต่อคิวไม่ได้ — เช็กอินเทอร์เน็ต'); return; }
+  var list = Object.keys(all).map(function (k) { var x = all[k]; x.id = k; return x; })
+    .filter(function (x) { return x.status === 'PENDING' && x.type === 'IMP'; })
+    .sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+
+  var w = formWin();
+  // catch-up: the form on screen is a saved order for a queued declaration -> mark it done
+  if (w && val(w, 'ordNum')) {
+    var saved = list.filter(function (x) { return x.potLdg === val(w, 'potLdg') && x.dclNum === val(w, 'dclNum'); })[0];
+    if (saved) { markDone(saved.id, val(w, 'ordNum')); list = list.filter(function (x) { return x !== saved; }); }
+  }
+  if (!list.length) { banner('✓ ไม่มีใบขนรอในคิว').onclick = function () { this.remove(); }; return; }
+
+  var dirty = w && (val(w, 'cmpTaxNum') || val(w, 'dclNum') || w.document.getElementsByName('rctMaiCde').length > 1 || val(w, 'rctMaiCde'));
+  if (w && dirty && !val(w, 'ordNum')) { alert('ฟอร์มมีข้อมูลที่ยังไม่บันทึก — กด Update หรือ Clear ก่อน'); return; }
   if (!w || dirty) {
     // no blank form yet (search page, or an order that was just saved): press New
     var s0 = find(top, 'NEW');
     if (!s0) { alert('เปิดหน้า Order Form ก่อน'); return; }
     var oldDoc = s0.document;
     s0.document.getElementsByName('NEW')[0].click();
-    var fresh = await until(function () {
-      var x = find(top, 'cmpTaxNum');
-      return x && x.document !== oldDoc && x.document.readyState === 'complete';
-    }, 10000);
+    var fresh = await until(function () { var x = formWin(); return x && x.document !== oldDoc && x.document.readyState === 'complete'; }, 10000);
     if (!fresh) { alert('เปิดฟอร์มใหม่ไม่ได้ ลองกด New เอง'); return; }
-    w = find(top, 'cmpTaxNum');
+    w = formWin();
   }
   var d = w.document;
   var A = function (n) { return d.getElementsByName(n); };
   var F = function (n) { return A(n)[0]; };
   var set = function (e, v) { e.focus(); e.value = v; e.blur(); };
-  var banner = function (html, bad) {
-    var b = d.getElementById('__ofb') || d.body.appendChild(d.createElement('div'));
-    b.id = '__ofb';
-    b.style.cssText = 'position:fixed;top:4px;right:4px;z-index:99999;padding:8px 12px;border-radius:6px;font:14px sans-serif;max-width:360px;color:#fff;background:' + (bad ? '#c62828' : '#1f6b35');
-    b.innerHTML = html;
-    b.onclick = function () { b.remove(); };
-  };
 
   // Receipt description, read from the same list the system's search popup shows
   async function desc(mai, sub) {
@@ -55,6 +81,24 @@
       }
     } catch (e) {}
     return '';
+  }
+
+  // After Update: wait until the system shows an Order Form No for this declaration, then take it off the queue.
+  // If that can't be confirmed, the item stays queued and the banner offers a manual button.
+  async function watchSave(it) {
+    var ok = await until(function () {
+      var x = formWin();
+      return x && val(x, 'ordNum') && val(x, 'potLdg') === it.potLdg && val(x, 'dclNum') === it.dclNum;
+    }, 60000);
+    if (ok) {
+      var no = val(formWin(), 'ordNum');
+      await markDone(it.id, no);
+      banner('✓ บันทึกแล้ว ' + it.potLdg + '-' + it.dclNum + '<br>Order Form No ' + no + '<br>คลิกบุ๊กมาร์กสำหรับใบถัดไป').onclick = function () { this.remove(); };
+    } else {
+      var b = banner('ยังยืนยันไม่ได้ว่าบันทึกสำเร็จ — ใบนี้ยังอยู่ในคิว<br>' +
+        '<button id="__ofdone" style="margin-top:6px;padding:4px 8px">บันทึกแล้วจริง — ตัดออกจากคิว</button>', true);
+      if (b) b.querySelector('#__ofdone').onclick = function () { markDone(it.id, ''); b.innerHTML = '✓ ตัดออกจากคิวแล้ว'; b.style.background = '#1f6b35'; };
+    }
   }
 
   async function fill(it, left) {
@@ -89,22 +133,12 @@
       if (A('rctMaiCde')[i].value !== l.mai || A('rctSubCde')[i].value !== l.sub || Number(A('dtyAmt')[i].value.replace(/,/g, '')) !== l.amt)
         warn.push('แถว ' + (i + 1) + ' ไม่ตรง ต้องเป็น ' + l.mai + '.' + l.sub + ' = ' + l.amt);
     }
-    F('UPD').addEventListener('click', function () {
-      fetch(Q + '/' + it.id + '.json', { method: 'PATCH', keepalive: true, body: JSON.stringify({ status: 'DONE', doneAt: new Date().toISOString() }) });
-    }, { once: true });
+    F('UPD').addEventListener('click', function () { watchSave(it); }, { once: true });
     var summary = it.lines.map(function (l) { return l.mai + '.' + l.sub + '×' + l.units; }).join(' + ');
     banner('<b>' + it.potLdg + '-' + it.dclNum + '</b><br>' + summary + ' = ' + it.total + ' บาท<br>' +
       (warn.length ? '⚠ ' + warn.join('<br>⚠ ') + '<br>' : '') +
-      'ตรวจแล้วกด Update · เหลือในคิว ' + (left - 1), warn.length > 0);
+      'ตรวจแล้วกด Update · เหลือในคิว ' + (left - 1), warn.length > 0).onclick = function () { this.remove(); };
   }
 
-  try {
-    var r = await fetch(Q + '.json?_=' + Date.now());
-    var all = (await r.json()) || {};
-  } catch (e) { alert('ต่อคิวไม่ได้ — เช็กอินเทอร์เน็ต'); return; }
-  var list = Object.keys(all).map(function (k) { var x = all[k]; x.id = k; return x; })
-    .filter(function (x) { return x.status === 'PENDING' && x.type === 'IMP'; })
-    .sort(function (a, b) { return a.id < b.id ? -1 : 1; });
-  if (!list.length) { alert('ไม่มีใบขนรอในคิว'); return; }
   fill(list[0], list.length);
 })();

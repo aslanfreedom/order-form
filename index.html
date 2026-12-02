@@ -244,10 +244,10 @@ function cropTop(file) {
   return new Promise(function (res) {
     var img = new Image();
     img.onload = function () {
-      var w = Math.min(img.width, 1800), sc = w / img.width, h = Math.round(img.height * 0.42 * sc);
+      // top 30% holds declaration no. + tax ID; no filters (they hurt accuracy in testing)
+      var w = Math.min(img.width, 2000), sc = w / img.width, h = Math.round(img.height * 0.3 * sc);
       var c = document.createElement('canvas'); c.width = w; c.height = h;
-      var x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.4)';
-      x.drawImage(img, 0, 0, img.width, img.height * 0.42, 0, 0, w, h);
+      c.getContext('2d').drawImage(img, 0, 0, img.width, img.height * 0.3, 0, 0, w, h);
       res(c);
     };
     img.src = URL.createObjectURL(file);
@@ -256,10 +256,7 @@ function cropTop(file) {
 async function runOcr(file) {
   try {
     msg('กำลังอ่านรูป… (ครั้งแรกจะนานหน่อย)');
-    if (!worker) {
-      worker = await Tesseract.createWorker('eng');
-      await worker.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-:/. ' });
-    }
+    if (!worker) worker = await Tesseract.createWorker('eng');
     var r = await worker.recognize(await cropTop(file));
     var p = parseDeclaration(r.data.text);
     if (p.potLdg) $('dcl').value = p.potLdg + '-' + p.dclNum.slice(0, 5) + '-' + p.dclNum.slice(5);

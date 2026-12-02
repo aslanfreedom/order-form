@@ -261,13 +261,17 @@ async function ocrPass(src, ps) {
     var lq = parseDeclaration(t), b = lines[k].bbox;
     if (!taxIdValid(lq.taxId) || !b) return;
     // the branch may have been read as its own line, just to the right on the same row
-    if (!lq.branch) lines.forEach(function (l2, k2) {
+    // (also when the same line only gave a short, maybe-junk number)
+    if (!lq.branch || lq.branchWeak) lines.forEach(function (l2, k2) {
       var b2 = l2.bbox;
-      if (lq.branch || k2 === k || !b2) return;
+      if ((lq.branch && !lq.branchWeak) || k2 === k || !b2) return;
       var mid = (b2.y0 + b2.y1) / 2;
-      if (mid > b.y0 && mid < b.y1 && b2.x0 >= b.x1 - 5 && b2.x0 - b.x1 < b.x1 - b.x0) lq.branch = branchFrom(texts[k2].toUpperCase());
+      if (!(mid > b.y0 && mid < b.y1 && b2.x0 >= b.x1 - 5 && b2.x0 - b.x1 < b.x1 - b.x0)) return;
+      var side = branchInfo(texts[k2].toUpperCase());
+      if (side.branch && (!lq.branch || !side.weak)) { lq.branch = side.branch; lq.branchWeak = side.weak; }
     });
-    if (lq.branch && (!hi || b.y0 < hi.y)) hi = { q: lq, k: k, y: b.y0 };
+    // a full branch (e.g. 000000) beats a short one; then the highest on the page wins
+    if (lq.branch && (!hi || (hi.q.branchWeak && !lq.branchWeak) || (!!hi.q.branchWeak === !!lq.branchWeak && b.y0 < hi.y))) hi = { q: lq, k: k, y: b.y0 };
   });
   if (hi) { q.taxId = hi.q.taxId; q.branch = hi.q.branch; taxBox = unionBox(lines, [hi.k], sc); }
   else if (q.taxId) texts.forEach(function (t, k) { if (!taxBox && t.replace(/[\s\-–—]/g, '').indexOf(q.taxId) >= 0) taxBox = unionBox(lines, [k], sc); });

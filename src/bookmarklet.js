@@ -58,10 +58,8 @@
     alert('ฟอร์มมีข้อมูลที่ยังไม่บันทึก — กด Update หรือ Clear ก่อน'); return;
   }
 
-  // ---- pick the item: list everything waiting; the last person picked here is listed first ----
-  var ownerOf = function (x) { return x.owner || ''; };
-  var last = store('ofOwner') || '';
-  pending.sort(function (a, b) { return (ownerOf(b) === last) - (ownerOf(a) === last) || (a.id < b.id ? -1 : 1); });
+  // ---- pick the item: list everything waiting (this system's items first) ----
+  pending.sort(function (a, b) { return (b.type === TYPE) - (a.type === TYPE) || (a.id < b.id ? -1 : 1); });
   var it = null, want = store('ofPick');
   store('ofPick', null);
   if (want) it = pending.filter(function (x) { return x.id === want && x.type === TYPE; })[0] || null;
@@ -73,7 +71,7 @@
         var other = x.type !== TYPE;
         return '<button data-k="' + k + '" style="display:block;width:100%;text-align:left;margin:4px 0;padding:6px 8px;font-size:14px;' +
           (other ? 'opacity:.75' : '') + '"><b>' + esc(x.potLdg + '-' + x.dclNum.slice(0, 5) + '-' + x.dclNum.slice(5)) + '</b> · ' +
-          Number(x.total).toLocaleString() + ' บ.' + (ownerOf(x) ? ' · ' + esc(ownerOf(x)) : '') +
+          Number(x.total).toLocaleString() + ' บ.' +
           (x.type === 'TRN' ? ' · ผ่านแดน' : ' · ขาเข้า') + (other ? ' (เปลี่ยนระบบ)' : '') + '</button>';
       }).join('') + '</div>');
     if (!bp) { alert('เปิดหน้าในระบบก่อน แล้วกดบุ๊กมาร์กอีกครั้ง'); return; }
@@ -85,7 +83,6 @@
     });
     if (!it) return;
   }
-  store('ofOwner', ownerOf(it));
   if (it.type !== TYPE) {
     // picked an item of the other system: go there and fill it on the next click
     var OTHER = SYS === 'TMS' ? 'IMP' : 'TMS', name = OTHER === 'TMS' ? 'e-Transition (ผ่านแดน)' : 'e-Import (ขาเข้า)';
@@ -94,8 +91,7 @@
     top.location.href = '/' + OTHER + '/indexFrame.jsp';
     return;
   }
-  var who = ownerOf(it) ? 'ของ ' + esc(ownerOf(it)) : '';
-  var left = pending.filter(function (x) { return ownerOf(x) === ownerOf(it); }).length;
+  var left = pending.filter(function (x) { return x.type === TYPE; }).length;
 
   // open this system's Order Form page if another page is showing (same as clicking the menu)
   if (!w && !find(top, 'ordNumSrh')) {
@@ -191,9 +187,9 @@
     }
     F('UPD').addEventListener('click', function () { watchSave(it); }, { once: true });
     var summary = it.lines.map(function (l) { return l.mai + '.' + l.sub + '×' + l.units; }).join(' + ');
-    banner('<b>' + it.potLdg + '-' + it.dclNum + '</b>' + (who ? ' · ' + who : '') + '<br>' + summary + ' = ' + it.total + ' บาท<br>' +
+    banner('<b>' + it.potLdg + '-' + it.dclNum + '</b><br>' + summary + ' = ' + it.total + ' บาท<br>' +
       (warn.length ? '⚠ ' + warn.join('<br>⚠ ') + '<br>' : '') +
-      'ตรวจแล้วกด Update · เหลือ' + who + 'ในคิว ' + (left - 1), warn.length > 0).onclick = function () { this.remove(); };
+      'ตรวจแล้วกด Update · เหลือในคิว ' + (left - 1), warn.length > 0).onclick = function () { this.remove(); };
   }
 
   fill(it, left);

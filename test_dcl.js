@@ -36,3 +36,15 @@ const t = L.parseDeclaration('เลขประจำตัวผู้เส�
 console.log((t.taxId === '0999900000112' && t.branch === '000000' ? 'ok  ' : 'FAIL') + ' hyphenated tax ID'.padEnd(33) + ' -> ' + t.taxId + ' / ' + t.branch);
 if (!(t.taxId === '0999900000112' && t.branch === '000000')) bad++;
 console.log(bad ? bad + ' FAILED' : 'all pass');
+// branch numbers: any length, left-padded to 6; the label before it may be junk or digits
+let bbad = 0;
+for (const [txt, want] of [
+  ['0999900000228 00070', '000070'], ['0999900000228 70', ''], // a bare 70 looks like label junk: left for the user rather than guessed ['0999900000228 12345', '012345'],
+  ['0999900000112 @1911 000000', '000000'], ['0999900000112 131 000000', '000000'], ['0999900000112 STR 000000', '000000'],
+  ['0999900000228 00070 TNTN 0.00', '000070'], ['0999900000228 00070 0.00', '000070'], ['0999900000112 สาขา 000000', '000000'],
+  ['0999900000112 1 000000 [Fmt', '000000'], ['0999900000333 สาขา 000000)', '000000'],
+  // real OCR lines from the QINM photo: label glued to the branch / junk before it
+  ['0999900000333 8131000000}', '000000'], ['0999900000449 @717 000000 |', '000000'], ['0999900000228 813100070', '000070'],
+  ['0999900000333 A111 000000', '000000'], ['0999900000333 4721000000', '000000'], ['0999900000333 131', ''],
+]) { const p = L.parseDeclaration(txt, NOW); const ok = p.branch === want; if (!ok) bbad++; console.log((ok ? 'ok  ' : 'FAIL') + ' branch ' + JSON.stringify(txt).padEnd(36) + ' -> ' + p.branch); }
+console.log(bbad ? bbad + ' branch FAILED' : 'branch all pass');

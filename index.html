@@ -51,6 +51,10 @@
 </head>
 <body>
 <h1>ใบสั่งเก็บ — เข้าคิว <button class="small" id="gear">⚙</button></h1>
+<div class="card" id="nameCard" style="display:flex;gap:8px;align-items:center;padding:8px 12px">
+  <span style="font-size:14px;white-space:nowrap">ชื่อผู้ถ่าย</span>
+  <input id="owner" placeholder="ชื่อเล่น เช่น อัสลาน" style="font-size:16px;padding:8px;font-family:inherit">
+</div>
 
 <div class="card hide" id="settings">
   <b>ตั้งค่า (ครั้งเดียวต่อเครื่อง)</b>
@@ -95,7 +99,7 @@
 
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center">
-    <b>ล่าสุด</b><button class="small" id="refresh">รีเฟรช</button>
+    <b>ใบของฉัน</b><button class="small" id="refresh">รีเฟรช</button>
   </div>
   <table id="list"></table>
 </div>
@@ -331,16 +335,22 @@ async function runOcr(file) {
   } catch (e) { msg('อ่านรูปไม่สำเร็จ: ' + e.message, true); }
 }
 
+// ---- owner name: tags each item so people can find theirs on the computer ----
+var OWNER = localStorage.getItem('ofname') || '';
+$('owner').value = OWNER;
+$('owner').addEventListener('change', function () { OWNER = this.value.trim(); localStorage.setItem('ofname', OWNER); loadList(); });
+
 // ---- queue ----
 $('save').onclick = async function () {
   var c = validate(); if (!c) return;
+  if (!OWNER) { msg('ใส่ชื่อผู้ถ่ายด้านบนก่อน (ครั้งเดียว)', true); $('owner').focus(); return; }
   $('save').disabled = true; msg('กำลังบันทึก…');
   try {
     var items = await allItems();
     if (items.some(function (x) { return x.status === 'PENDING' && x.potLdg === c.d.potLdg && x.dclNum === c.d.dclNum; }))
       throw new Error('ใบขนนี้อยู่ในคิวแล้ว');
     var it = { created: new Date().toISOString(), type: type, potLdg: c.d.potLdg, dclNum: c.d.dclNum, taxId: c.tax,
-               branch: c.brn, total: Math.round(Number($('total').value)), lines: c.lines, status: 'PENDING' };
+               branch: c.brn, total: Math.round(Number($('total').value)), lines: c.lines, status: 'PENDING', owner: OWNER };
     await api('/' + Date.now(), { method: 'PUT', body: JSON.stringify(it) });
     msg('✓ เข้าคิวแล้ว: ' + it.potLdg + '-' + it.dclNum);
     ['dcl', 'tax', 'brn', 'total'].forEach(function (id) { $(id).value = ''; });
@@ -356,6 +366,8 @@ async function loadList() {
     // tidy: drop finished items older than 7 days
     items.filter(function (x) { return x.status === 'DONE' && Number(x.id) < weekAgo; })
          .forEach(function (x) { api('/' + x.id, { method: 'DELETE' }); });
+    // show only this person's items (all items if no name yet)
+    if (OWNER) items = items.filter(function (x) { return (x.owner || '') === OWNER; });
     $('list').innerHTML = items.slice(0, 40).map(function (r) {
       var btn = r.status === 'DONE'
         ? '<button class="small" onclick="act(\'' + r.id + '\',\'PENDING\')">คิวใหม่</button>'

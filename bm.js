@@ -23,13 +23,15 @@
   };
   // banner lives in the form frame; it is redrawn after the frame reloads
   var banner = function (html, bad) {
-    var w = formWin() || find(top, 'NEW'); if (!w) return null;
+    var w = formWin() || find(top, 'NEW') || top.frames['frameset'] || top.frames[2]; if (!w || !w.document.body) return null;
     var d = w.document, b = d.getElementById('__ofb') || d.body.appendChild(d.createElement('div'));
     b.id = '__ofb';
     b.style.cssText = 'position:fixed;top:4px;right:4px;z-index:99999;padding:8px 12px;border-radius:6px;font:14px sans-serif;max-width:380px;color:#fff;background:' + (bad ? '#c62828' : '#1f6b35');
     b.innerHTML = html;
     return b;
   };
+  var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+  var store = function (k, v) { try { if (v === undefined) return sessionStorage.getItem(k); if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) {} return null; };
 
   // ---- queue ----
   try {
@@ -43,26 +45,58 @@
   var pending = Object.keys(all).map(function (k) { var x = all[k]; x.id = k; return x; })
     .filter(function (x) { return x.status === 'PENDING'; })
     .sort(function (a, b) { return a.id < b.id ? -1 : 1; });
-  var list = pending.filter(function (x) { return x.type === TYPE; });
   var w = formWin();
 
   // catch-up: the form on screen is a saved order for a queued declaration -> mark it done
   if (w && val(w, 'ordNum')) {
-    var saved = list.filter(function (x) { return x.potLdg === val(w, 'potLdg') && x.dclNum === val(w, 'dclNum'); })[0];
-    if (saved) { markDone(saved.id, val(w, 'ordNum')); list = list.filter(function (x) { return x !== saved; }); }
+    var saved = pending.filter(function (x) { return x.type === TYPE && x.potLdg === val(w, 'potLdg') && x.dclNum === val(w, 'dclNum'); })[0];
+    if (saved) { markDone(saved.id, val(w, 'ordNum')); pending = pending.filter(function (x) { return x !== saved; }); }
   }
-  if (!list.length) {
-    // nothing for this system: if the other system has items, go there (the bookmark must be clicked again after it loads)
-    var others = pending.filter(function (x) { return x.type !== TYPE; });
-    if (others.length) {
-      var OTHER = SYS === 'TMS' ? 'IMP' : 'TMS', name = OTHER === 'TMS' ? 'e-Transition (ผ่านแดน)' : 'e-Import (ขาเข้า)';
-      alert('ใบที่รอในคิวเป็นของ ' + name + ' ' + others.length + ' ใบ\nจะเปิด ' + name + ' ให้ — กดบุ๊กมาร์กอีกครั้งเมื่อหน้าโหลดเสร็จ');
-      top.location.href = '/' + OTHER + '/indexFrame.jsp';
-      return;
-    }
-    var b0 = banner('✓ ไม่มีใบรอในคิว'); if (b0) b0.onclick = function () { this.remove(); }; else alert('✓ ไม่มีใบรอในคิว');
+
+  // don't offer a pick if the form on screen has unsaved input
+  if (w && !val(w, 'ordNum') && (val(w, 'cmpTaxNum') || val(w, 'dclNum') || w.document.getElementsByName('rctMaiCde').length > 1 || val(w, 'rctMaiCde'))) {
+    alert('ฟอร์มมีข้อมูลที่ยังไม่บันทึก — กด Update หรือ Clear ก่อน'); return;
+  }
+
+  // ---- pick the item: list everything waiting; the last person picked here is listed first ----
+  var ownerOf = function (x) { return x.owner || ''; };
+  var last = store('ofOwner') || '';
+  pending.sort(function (a, b) { return (ownerOf(b) === last) - (ownerOf(a) === last) || (a.id < b.id ? -1 : 1); });
+  var it = null, want = store('ofPick');
+  store('ofPick', null);
+  if (want) it = pending.filter(function (x) { return x.id === want && x.type === TYPE; })[0] || null;
+  if (!it && pending.length === 1 && pending[0].type === TYPE) it = pending[0];
+  if (!it) {
+    if (!pending.length) { var b0 = banner('✓ ไม่มีใบรอในคิว'); if (b0) b0.onclick = function () { this.remove(); }; else alert('✓ ไม่มีใบรอในคิว'); return; }
+    var bp = banner('<b>เลือกใบที่จะกรอก</b> <span style="float:right;cursor:pointer" data-x="1">✕</span>' +
+      '<div style="max-height:60vh;overflow:auto;margin-top:6px">' + pending.map(function (x, k) {
+        var other = x.type !== TYPE;
+        return '<button data-k="' + k + '" style="display:block;width:100%;text-align:left;margin:4px 0;padding:6px 8px;font-size:14px;' +
+          (other ? 'opacity:.75' : '') + '"><b>' + esc(x.potLdg + '-' + x.dclNum.slice(0, 5) + '-' + x.dclNum.slice(5)) + '</b> · ' +
+          Number(x.total).toLocaleString() + ' บ.' + (ownerOf(x) ? ' · ' + esc(ownerOf(x)) : '') +
+          (x.type === 'TRN' ? ' · ผ่านแดน' : ' · ขาเข้า') + (other ? ' (เปลี่ยนระบบ)' : '') + '</button>';
+      }).join('') + '</div>');
+    if (!bp) { alert('เปิดหน้าในระบบก่อน แล้วกดบุ๊กมาร์กอีกครั้ง'); return; }
+    it = await new Promise(function (res) {
+      bp.onclick = function (e) {
+        var t = e.target.closest ? e.target.closest('[data-k],[data-x]') : null; if (!t) return;
+        bp.remove(); res(t.hasAttribute('data-x') ? null : pending[Number(t.getAttribute('data-k'))]);
+      };
+    });
+    if (!it) return;
+  }
+  store('ofOwner', ownerOf(it));
+  if (it.type !== TYPE) {
+    // picked an item of the other system: go there and fill it on the next click
+    var OTHER = SYS === 'TMS' ? 'IMP' : 'TMS', name = OTHER === 'TMS' ? 'e-Transition (ผ่านแดน)' : 'e-Import (ขาเข้า)';
+    store('ofPick', it.id);
+    alert('ใบนี้เป็นของ ' + name + '\nจะเปิด ' + name + ' ให้ — กดบุ๊กมาร์กอีกครั้งเมื่อหน้าโหลดเสร็จ แล้วจะกรอกใบนี้ให้เลย');
+    top.location.href = '/' + OTHER + '/indexFrame.jsp';
     return;
   }
+  var who = ownerOf(it) ? 'ของ ' + esc(ownerOf(it)) : '';
+  var left = pending.filter(function (x) { return ownerOf(x) === ownerOf(it); }).length;
+
   // open this system's Order Form page if another page is showing (same as clicking the menu)
   if (!w && !find(top, 'ordNumSrh')) {
     var cf = top.frames['frameset'] || top.frames[2];
@@ -157,10 +191,10 @@
     }
     F('UPD').addEventListener('click', function () { watchSave(it); }, { once: true });
     var summary = it.lines.map(function (l) { return l.mai + '.' + l.sub + '×' + l.units; }).join(' + ');
-    banner('<b>' + it.potLdg + '-' + it.dclNum + '</b><br>' + summary + ' = ' + it.total + ' บาท<br>' +
+    banner('<b>' + it.potLdg + '-' + it.dclNum + '</b>' + (who ? ' · ' + who : '') + '<br>' + summary + ' = ' + it.total + ' บาท<br>' +
       (warn.length ? '⚠ ' + warn.join('<br>⚠ ') + '<br>' : '') +
-      'ตรวจแล้วกด Update · เหลือในคิว ' + (left - 1), warn.length > 0).onclick = function () { this.remove(); };
+      'ตรวจแล้วกด Update · เหลือ' + who + 'ในคิว ' + (left - 1), warn.length > 0).onclick = function () { this.remove(); };
   }
 
-  fill(list[0], list.length);
+  fill(it, left);
 })();

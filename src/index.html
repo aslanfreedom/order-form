@@ -97,14 +97,17 @@ var BM_SRC = /*BM*/;
 var $ = function (id) { return document.getElementById(id); };
 var type = 'IMP', worker = null;
 
-// ---- config (stored per device; can also arrive as #db=...&k=...) ----
+// ---- config (stored per device; can also arrive as #k=KEY or #db=...&k=KEY) ----
+// The hash is left in the address on purpose: "Add to Home Screen" saves the current address,
+// and the home-screen app has its own storage, so it needs the key in its start URL.
+var DEFAULT_DB = 'https://mdh-order-form-default-rtdb.asia-southeast1.firebasedatabase.app';
 var cfg = {};
 try { cfg = JSON.parse(localStorage.getItem('ofcfg') || '{}'); } catch (e) {}
 if (location.hash.length > 1) {
   var h = new URLSearchParams(location.hash.slice(1));
-  if (h.get('db') && h.get('k')) { cfg = { db: h.get('db').replace(/\/$/, ''), key: h.get('k') }; localStorage.setItem('ofcfg', JSON.stringify(cfg)); }
-  history.replaceState(null, '', location.pathname);
+  if (h.get('k')) { cfg = { db: (h.get('db') || DEFAULT_DB).replace(/\/$/, ''), key: h.get('k') }; localStorage.setItem('ofcfg', JSON.stringify(cfg)); }
 }
+if (!cfg.db) cfg.db = DEFAULT_DB;
 function Q() { return cfg.db + '/q_' + cfg.key + '/items'; }
 function showSettings(on) {
   $('settings').classList.toggle('hide', !on);
@@ -116,11 +119,12 @@ function showSettings(on) {
 }
 $('gear').onclick = function () { showSettings($('settings').classList.contains('hide')); };
 $('cfgSave').onclick = function () {
-  cfg = { db: $('cfgDb').value.trim().replace(/\/$/, ''), key: $('cfgKey').value.trim() };
+  cfg = { db: ($('cfgDb').value.trim() || DEFAULT_DB).replace(/\/$/, ''), key: $('cfgKey').value.trim() };
   localStorage.setItem('ofcfg', JSON.stringify(cfg)); showSettings(true); loadList();
 };
 
 async function api(path, opt) {
+  if (!cfg.key) { showSettings(true); throw new Error('ยังไม่ได้ใส่รหัสคิว — ใส่ในช่องตั้งค่าด้านบน'); }
   var r = await fetch(Q() + path + '.json', opt);
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();

@@ -36,17 +36,19 @@
     var r = await fetch(Q + '.json?_=' + Date.now());
     var all = (await r.json()) || {};
   } catch (e) { alert('ต่อคิวไม่ได้ — เช็กอินเทอร์เน็ต'); return; }
+  var w = formWin(), sys = find(top, 'NEW') || w;
+  // e-Import (/IMP/) takes import items, e-Transition (/TMS/) takes transit items
+  var TYPE = sys && /^\/TMS\//.test(sys.location.pathname) ? 'TRN' : 'IMP';
   var list = Object.keys(all).map(function (k) { var x = all[k]; x.id = k; return x; })
-    .filter(function (x) { return x.status === 'PENDING' && x.type === 'IMP'; })
+    .filter(function (x) { return x.status === 'PENDING' && x.type === TYPE; })
     .sort(function (a, b) { return a.id < b.id ? -1 : 1; });
 
-  var w = formWin();
   // catch-up: the form on screen is a saved order for a queued declaration -> mark it done
   if (w && val(w, 'ordNum')) {
     var saved = list.filter(function (x) { return x.potLdg === val(w, 'potLdg') && x.dclNum === val(w, 'dclNum'); })[0];
     if (saved) { markDone(saved.id, val(w, 'ordNum')); list = list.filter(function (x) { return x !== saved; }); }
   }
-  if (!list.length) { banner('✓ ไม่มีใบขนรอในคิว').onclick = function () { this.remove(); }; return; }
+  if (!list.length) { banner('✓ ไม่มีใบ' + (TYPE === 'TRN' ? 'ผ่านแดน' : 'ขนขาเข้า') + 'รอในคิว').onclick = function () { this.remove(); }; return; }
 
   var dirty = w && (val(w, 'cmpTaxNum') || val(w, 'dclNum') || w.document.getElementsByName('rctMaiCde').length > 1 || val(w, 'rctMaiCde'));
   if (w && dirty && !val(w, 'ordNum')) { alert('ฟอร์มมีข้อมูลที่ยังไม่บันทึก — กด Update หรือ Clear ก่อน'); return; }
@@ -68,9 +70,9 @@
   // Receipt description, read from the same list the system's search popup shows
   async function desc(mai, sub) {
     try {
-      var p = new URLSearchParams({ rtnFrm: 'frmIMPE4160', rtnFld_1: 'rctMaiCde', rtnFld_2: 'rctSubCde', rtnFld_3: 'rctDsc',
-        rctMaiCdeSrh: mai, rctSubCdeSrh: sub, chkAct: 'N', act: 'INQ', callbackRow: '0', callbackFunctionName: 'callIMPE4160' });
-      var r = await w.fetch('/IMP/Ent/ReceiptListServlet', { method: 'POST', body: p, credentials: 'include' });
+      var p = new URLSearchParams({ rtnFrm: (d.forms[0] || {}).name || '', rtnFld_1: 'rctMaiCde', rtnFld_2: 'rctSubCde', rtnFld_3: 'rctDsc',
+        rctMaiCdeSrh: mai, rctSubCdeSrh: sub, chkAct: 'N', act: 'INQ' });
+      var r = await w.fetch('/' + w.location.pathname.split('/')[1] + '/Ent/ReceiptListServlet', { method: 'POST', body: p, credentials: 'include' });
       var buf = await r.arrayBuffer();
       var html = new TextDecoder(/utf-8/i.test(r.headers.get('content-type') || '') ? 'utf-8' : 'windows-874').decode(buf);
       var rows = new DOMParser().parseFromString(html, 'text/html').querySelectorAll('tr');
@@ -115,19 +117,18 @@
         w.addRowDtl();
         await until(function () { return A('rctMaiCde').length > i; }, 3000);
       }
-      set(A('rctMaiCde')[i], l.mai);
-      set(A('rctSubCde')[i], l.sub);
-      // the system may run its own lookup popup (blocked when run from a bookmark); let it settle
-      await sleep(800);
-      if (A('rctMaiCde')[i].value !== l.mai || A('rctSubCde')[i].value !== l.sub) {
-        A('rctMaiCde')[i].value = l.mai; A('rctSubCde')[i].value = l.sub;
-      }
-      if (!A('rctDsc')[i].value) A('rctDsc')[i].value = await desc(l.mai, l.sub);
+      // set codes directly: their blur handlers open the system's search popup, which a bookmark can't use
+      A('rctMaiCde')[i].value = l.mai;
+      A('rctSubCde')[i].value = l.sub;
+      A('rctDsc')[i].value = await desc(l.mai, l.sub);
       if (!A('rctDsc')[i].value) warn.push('รหัส ' + l.mai + '.' + l.sub + ' ไม่ขึ้นคำอธิบาย');
       set(A('dtyAmt')[i], String(l.amt));
     }
     set(F('totTax'), String(it.total));
     await sleep(500);
+    [top].concat([].slice.call(top.frames)).forEach(function (f) {
+      try { var o = f.document.getElementById('overlayDialog'); if (o && !(w.popupWindow && !w.popupWindow.closed)) o.style.display = 'none'; } catch (e) {}
+    });
     for (i = 0; i < it.lines.length; i++) {
       l = it.lines[i];
       if (A('rctMaiCde')[i].value !== l.mai || A('rctSubCde')[i].value !== l.sub || Number(A('dtyAmt')[i].value.replace(/,/g, '')) !== l.amt)

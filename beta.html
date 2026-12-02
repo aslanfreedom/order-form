@@ -407,6 +407,25 @@ async function readPhoto(src, maxPasses) {
   }
   return { p: p, dclBox: dclBox, taxBox: taxBox };
 }
+// Some declarations carry the real number printed sideways along the paper edge (the box then holds only the
+// draft no.). Read the left and right edge strips turned both ways; keep the best structurally valid number.
+function edgeStrip(src, side, deg) {
+  var w = Math.round(src.width * 0.22), h = src.height, sx = side === 'L' ? 0 : src.width - w;
+  var c = document.createElement('canvas'); c.width = h; c.height = w;
+  var x = c.getContext('2d'); x.translate(c.width / 2, c.height / 2); x.rotate(deg * Math.PI / 180);
+  x.drawImage(src, sx, 0, w, h, -w / 2, -h / 2, w, h);
+  return c;
+}
+async function readEdges(src) {
+  var best = null;
+  for (var side of ['L', 'R']) for (var deg of [270, 90]) {
+    msg('หาเลขใบขนที่ขอบกระดาษ…');
+    var c = edgeStrip(src, side, deg), r = await ocrPass(c, ['11', 1, Math.min(2400, c.width)]);
+    if (r.q.potLdg && (!best || r.q.dclScore > best.p.dclScore)) best = { p: r.q, dclSrc: c, dclBox: r.dclBox };
+    if (best && best.p.dclScore >= 9) return best;
+  }
+  return best;
+}
 function otsu(g) {
   var h = new Array(256).fill(0), n = g.length, sum = 0, sumB = 0, wB = 0, best = 0, t = 128;
   for (var i = 0; i < n; i++) { h[g[i]]++; sum += g[i]; }
@@ -446,23 +465,32 @@ async function runOcr(file) {
     var src = await loadImg(file), res = await readPhoto(src);
     if (!res.p.potLdg && !taxIdValid(res.p.taxId)) {
       // nothing found: the sheet may have been photographed sideways
-      for (var deg of [90, 270]) {
+      for (var deg of [90, 270, 180]) {
         msg('ลองหมุนรูป…');
         var rs = rotated(src, deg), rr = await readPhoto(rs, 2);
-        if (rr.p.potLdg || taxIdValid(rr.p.taxId)) { src = rs; res = rr; break; }
+        if (rr.p.potLdg || taxIdValid(rr.p.taxId)) {
+          src = rs; res = rr;
+          if (!(rr.p.potLdg && taxIdValid(rr.p.taxId))) res = await readPhoto(rs); // right way up now: do all passes
+          break;
+        }
       }
+    }
+    var dclSrc = src;
+    if (!res.p.potLdg) {
+      var e = await readEdges(src);
+      if (e) { res.p.potLdg = e.p.potLdg; res.p.dclNum = e.p.dclNum; res.p.dclScore = e.p.dclScore; res.dclBox = e.dclBox; dclSrc = e.dclSrc; }
     }
     var p = res.p;
     if (p.potLdg && res.dclBox) {
       // zoomed re-read: keep the number most reads agree on; flag it if they disagree
-      showCrop('dclCrop', crop(src, res.dclBox));
+      showCrop('dclCrop', crop(dclSrc, res.dclBox));
       var votes = {}, vote = function (r, w) {
         if (!r.potLdg) return;
         var v = (typeFromDcl(r.dclNum) === 'IMP' ? 'A' : r.potLdg[0]) + r.potLdg.slice(1) + r.dclNum; // A vs N/K on imports isn't a disagreement
         votes[v] = votes[v] || { n: 0, s: -99 }; votes[v].n += w; votes[v].s = Math.max(votes[v].s, r.dclScore);
       };
       vote(p, 1);
-      (await rereadDcl(src, res.dclBox)).forEach(function (r) { vote(r, 1.2); });
+      (await rereadDcl(dclSrc, res.dclBox)).forEach(function (r) { vote(r, 1.2); });
       var keys = Object.keys(votes).sort(function (a, b) { return votes[b].n - votes[a].n || votes[b].s - votes[a].s; });
       p.potLdg = keys[0].slice(0, 4); p.dclNum = keys[0].slice(4);
       dclWarn = keys.length > 1 || votes[keys[0]].s < 9;

@@ -106,7 +106,7 @@ function parseDeclaration(text, now) {
   var pick = cands.filter(function (c) { return taxIdValid(c.id); })[0] || cands[0];
   if (pick) {
     out.taxId = pick.id;
-    out.branch = branchFrom(pick.rest);
+    var bi = branchInfo(pick.rest); out.branch = bi.branch; out.branchWeak = bi.weak;
   }
   return out;
 }
@@ -116,19 +116,25 @@ function parseDeclaration(text, now) {
 // digits like 131 / 1911, sometimes glued on (8131000000). Real branch numbers start with 0 or are 5+ digits;
 // label junk is 1-4 digits not starting with 0. Glued runs keep their longest tail (≤6) that starts with 0.
 // Takes the last such token among the next three; stops at an amount (has . or ,).
-function branchFrom(text) {
-  var toks = String(text).split('\n')[0].trim().split(/\s+/).slice(0, 3), b = '';
+// Branch = the number after the tax ID, often printed without its leading zeros (70 = 000070, 1 = 000001).
+// A token that starts with 0 or has 5+ digits is "strong"; a short one (e.g. 70) is used only when no strong one
+// is there, because OCR also turns the label "สาขา" into short junk digits like 131.
+function branchInfo(text) {
+  var toks = String(text).split('\n')[0].trim().split(/\s+/).slice(0, 3), strong = '', weak = '';
   for (var i = 0; i < toks.length; i++) {
     if (/[.,]/.test(toks[i])) break;
     var t = toks[i].replace(/^[^0-9A-Z]+|[^0-9A-Z]+$/g, '');
     if (!/^[0-9OQD]+$/.test(t)) continue;
     t = digits(t);
     if (t.length > 6) {
-      for (var n = 6; n >= 1; n--) if (t.slice(-n)[0] === '0') { b = t.slice(-n); break; }
-    } else if (t[0] === '0' || t.length >= 5) b = t;
+      for (var n = 6; n >= 1; n--) if (t.slice(-n)[0] === '0') { strong = t.slice(-n); break; }
+    } else if (t[0] === '0' || t.length >= 5) strong = t;
+    else weak = t;
   }
-  return b ? normBranch(b) : '';
+  var b = strong || weak;
+  return { branch: b ? normBranch(b) : '', weak: !strong && !!weak };
 }
+function branchFrom(text) { return branchInfo(text).branch; }
 
 function normBranch(b) {
   b = String(b || '').replace(/\D/g, '');
@@ -144,4 +150,4 @@ function splitDclNo(s) {
   return m ? { potLdg: m[1], dclNum: m[2] } : null;
 }
 
-if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, splitOptions: splitOptions, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, findDeclarations: findDeclarations, normBranch: normBranch, branchFrom: branchFrom, splitDclNo: splitDclNo };
+if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, splitOptions: splitOptions, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, findDeclarations: findDeclarations, normBranch: normBranch, branchFrom: branchFrom, branchInfo: branchInfo, splitDclNo: splitDclNo };

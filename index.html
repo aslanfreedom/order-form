@@ -214,7 +214,7 @@ function parseDeclaration(text, now) {
   var pick = cands.filter(function (c) { return taxIdValid(c.id); })[0] || cands[0];
   if (pick) {
     out.taxId = pick.id;
-    out.branch = branchFrom(pick.rest);
+    var bi = branchInfo(pick.rest); out.branch = bi.branch; out.branchWeak = bi.weak;
   }
   return out;
 }
@@ -224,19 +224,25 @@ function parseDeclaration(text, now) {
 // digits like 131 / 1911, sometimes glued on (8131000000). Real branch numbers start with 0 or are 5+ digits;
 // label junk is 1-4 digits not starting with 0. Glued runs keep their longest tail (≤6) that starts with 0.
 // Takes the last such token among the next three; stops at an amount (has . or ,).
-function branchFrom(text) {
-  var toks = String(text).split('\n')[0].trim().split(/\s+/).slice(0, 3), b = '';
+// Branch = the number after the tax ID, often printed without its leading zeros (70 = 000070, 1 = 000001).
+// A token that starts with 0 or has 5+ digits is "strong"; a short one (e.g. 70) is used only when no strong one
+// is there, because OCR also turns the label "สาขา" into short junk digits like 131.
+function branchInfo(text) {
+  var toks = String(text).split('\n')[0].trim().split(/\s+/).slice(0, 3), strong = '', weak = '';
   for (var i = 0; i < toks.length; i++) {
     if (/[.,]/.test(toks[i])) break;
     var t = toks[i].replace(/^[^0-9A-Z]+|[^0-9A-Z]+$/g, '');
     if (!/^[0-9OQD]+$/.test(t)) continue;
     t = digits(t);
     if (t.length > 6) {
-      for (var n = 6; n >= 1; n--) if (t.slice(-n)[0] === '0') { b = t.slice(-n); break; }
-    } else if (t[0] === '0' || t.length >= 5) b = t;
+      for (var n = 6; n >= 1; n--) if (t.slice(-n)[0] === '0') { strong = t.slice(-n); break; }
+    } else if (t[0] === '0' || t.length >= 5) strong = t;
+    else weak = t;
   }
-  return b ? normBranch(b) : '';
+  var b = strong || weak;
+  return { branch: b ? normBranch(b) : '', weak: !strong && !!weak };
 }
+function branchFrom(text) { return branchInfo(text).branch; }
 
 function normBranch(b) {
   b = String(b || '').replace(/\D/g, '');
@@ -252,7 +258,7 @@ function splitDclNo(s) {
   return m ? { potLdg: m[1], dclNum: m[2] } : null;
 }
 
-if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, splitOptions: splitOptions, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, findDeclarations: findDeclarations, normBranch: normBranch, branchFrom: branchFrom, splitDclNo: splitDclNo };
+if (typeof module !== 'undefined') module.exports = { splitTotal: splitTotal, splitOptions: splitOptions, taxIdValid: taxIdValid, parseDeclaration: parseDeclaration, findDeclarations: findDeclarations, normBranch: normBranch, branchFrom: branchFrom, branchInfo: branchInfo, splitDclNo: splitDclNo };
 
 </script>
 <script>
@@ -408,13 +414,17 @@ async function ocrPass(src, ps) {
     var lq = parseDeclaration(t), b = lines[k].bbox;
     if (!taxIdValid(lq.taxId) || !b) return;
     // the branch may have been read as its own line, just to the right on the same row
-    if (!lq.branch) lines.forEach(function (l2, k2) {
+    // (also when the same line only gave a short, maybe-junk number)
+    if (!lq.branch || lq.branchWeak) lines.forEach(function (l2, k2) {
       var b2 = l2.bbox;
-      if (lq.branch || k2 === k || !b2) return;
+      if ((lq.branch && !lq.branchWeak) || k2 === k || !b2) return;
       var mid = (b2.y0 + b2.y1) / 2;
-      if (mid > b.y0 && mid < b.y1 && b2.x0 >= b.x1 - 5 && b2.x0 - b.x1 < b.x1 - b.x0) lq.branch = branchFrom(texts[k2].toUpperCase());
+      if (!(mid > b.y0 && mid < b.y1 && b2.x0 >= b.x1 - 5 && b2.x0 - b.x1 < b.x1 - b.x0)) return;
+      var side = branchInfo(texts[k2].toUpperCase());
+      if (side.branch && (!lq.branch || !side.weak)) { lq.branch = side.branch; lq.branchWeak = side.weak; }
     });
-    if (lq.branch && (!hi || b.y0 < hi.y)) hi = { q: lq, k: k, y: b.y0 };
+    // a full branch (e.g. 000000) beats a short one; then the highest on the page wins
+    if (lq.branch && (!hi || (hi.q.branchWeak && !lq.branchWeak) || (!!hi.q.branchWeak === !!lq.branchWeak && b.y0 < hi.y))) hi = { q: lq, k: k, y: b.y0 };
   });
   if (hi) { q.taxId = hi.q.taxId; q.branch = hi.q.branch; taxBox = unionBox(lines, [hi.k], sc); }
   else if (q.taxId) texts.forEach(function (t, k) { if (!taxBox && t.replace(/[\s\-–—]/g, '').indexOf(q.taxId) >= 0) taxBox = unionBox(lines, [k], sc); });

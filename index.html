@@ -387,10 +387,11 @@ function rotated(src, deg) {
   var x = c.getContext('2d'); x.translate(c.width / 2, c.height / 2); x.rotate(deg * Math.PI / 180);
   x.drawImage(src, -src.width / 2, -src.height / 2); return c;
 }
-function crop(src, box, scale) {
+function crop(src, box, scale, pad) {
+  pad = pad == null ? 0.4 : pad;
   var bw = box.x1 - box.x0, bh = box.y1 - box.y0;
   var x0 = Math.max(0, box.x0 - bw * 0.06 - 8), x1 = Math.min(src.width, box.x1 + bw * 0.06 + 8);
-  var y0 = Math.max(0, box.y0 - bh * 0.4 - 4), y1 = Math.min(src.height, box.y1 + bh * 0.4 + 4);
+  var y0 = Math.max(0, box.y0 - bh * pad - 4), y1 = Math.min(src.height, box.y1 + bh * pad + 4);
   var sc = scale || 1, c = document.createElement('canvas');
   c.width = Math.round((x1 - x0) * sc); c.height = Math.round((y1 - y0) * sc);
   var x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
@@ -409,6 +410,21 @@ function unionBox(lines, idx, sc) {
     b = b ? { x0: Math.min(b.x0, l.x0), y0: Math.min(b.y0, l.y0), x1: Math.max(b.x1, l.x1), y1: Math.max(b.y1, l.y1) } : { x0: l.x0, y0: l.y0, x1: l.x1, y1: l.y1 };
   });
   return b && { x0: b.x0 / sc, y0: b.y0 / sc, x1: b.x1 / sc, y1: b.y1 / sc };
+}
+// Box around just the words that carry digits on the number's line(s), widened left for the letter. Text printed
+// over or next to the number (e.g. Thai overlapping it, the draft no. above) then stays out of the zoomed re-read.
+function numberWordsBox(lines, idx, sc) {
+  var b = null;
+  idx.forEach(function (k) {
+    ((lines[k] && lines[k].words) || []).forEach(function (w) {
+      if (!w.bbox || (String(w.text).match(/[0-9]/g) || []).length < 2 || /[A-Za-z]{3,}/.test(w.text)) return; // skip the draft no. (QHCG…)
+      var l = w.bbox;
+      b = b ? { x0: Math.min(b.x0, l.x0), y0: Math.min(b.y0, l.y0), x1: Math.max(b.x1, l.x1), y1: Math.max(b.y1, l.y1) } : { x0: l.x0, y0: l.y0, x1: l.x1, y1: l.y1 };
+    });
+  });
+  if (!b) return null;
+  var h = b.y1 - b.y0;
+  return { x0: (b.x0 - h) / sc, y0: (b.y0 - h * 0.15) / sc, x1: (b.x1 + h * 0.3) / sc, y1: (b.y1 + h * 0.15) / sc };
 }
 // one OCR pass over the top part of the photo; returns the parse plus where the fields were (photo coordinates)
 async function ocrPass(src, ps) {
@@ -441,17 +457,18 @@ async function ocrPass(src, ps) {
   });
   if (hi) { q.taxId = hi.q.taxId; q.branch = hi.q.branch; taxBox = unionBox(lines, [hi.k], sc); }
   else if (q.taxId) texts.forEach(function (t, k) { if (!taxBox && t.replace(/[\s\-–—]/g, '').indexOf(q.taxId) >= 0) taxBox = unionBox(lines, [k], sc); });
-  return { q: q, dclBox: q.dclLines && lines.length ? unionBox(lines, q.dclLines, sc) : null, taxBox: taxBox };
+  var dclBox = q.dclLines && lines.length ? unionBox(lines, q.dclLines, sc) : null;
+  return { q: q, dclBox: dclBox, dclWordBox: dclBox && numberWordsBox(lines, q.dclLines, sc), taxBox: taxBox };
 }
 // [page-seg mode, top fraction of photo, width to scale to]. Tried in order until every field is found;
 // different framings/distances need different settings (tested on real phone photos). Last one reads the whole page.
 var PASSES = [['11', 0.5, 1500], ['3', 0.5, 1200], ['11', 0.5, 2400], ['3', 0.6, 1000], ['11', 0.6, 1000], ['12', 0.5, 2400], ['11', 1, 1500]];
 async function readPhoto(src, maxPasses) {
-  var p = { potLdg: '', dclNum: '', dclScore: -99, taxId: '', branch: '' }, dclBox = null, taxBox = null, dclReads = [];
+  var p = { potLdg: '', dclNum: '', dclScore: -99, taxId: '', branch: '' }, dclBox = null, dclWordBox = null, taxBox = null, dclReads = [];
   for (var i = 0; i < Math.min(PASSES.length, maxPasses || 99); i++) {
     var r = await ocrPass(src, PASSES[i]), q = r.q;
     if (q.potLdg) dclReads.push(q);
-    if (q.potLdg && q.dclScore > p.dclScore) { p.potLdg = q.potLdg; p.dclNum = q.dclNum; p.dclScore = q.dclScore; dclBox = r.dclBox; }
+    if (q.potLdg && q.dclScore > p.dclScore) { p.potLdg = q.potLdg; p.dclNum = q.dclNum; p.dclScore = q.dclScore; dclBox = r.dclBox; dclWordBox = r.dclWordBox; }
     if (q.taxId && (!p.taxId || taxRank(q) > taxRank(p))) { p.taxId = q.taxId; p.branch = taxIdValid(q.taxId) ? q.branch : ''; taxBox = r.taxBox; }
     // branch has no checksum: only trust one read on the same line as a valid tax ID
     if (!p.branch && q.branch && taxIdValid(q.taxId) && q.taxId === p.taxId) p.branch = q.branch;
@@ -459,7 +476,7 @@ async function readPhoto(src, maxPasses) {
     if (p.dclScore >= 9 && taxIdValid(p.taxId) && (p.branch || trn)) break;
     msg('กำลังอ่านรูป… รอบ ' + (i + 2));
   }
-  return { p: p, dclBox: dclBox, taxBox: taxBox, dclReads: dclReads };
+  return { p: p, dclBox: dclBox, dclWordBox: dclWordBox, taxBox: taxBox, dclReads: dclReads };
 }
 // Some declarations carry the real number printed sideways along the paper edge (the box then holds only the
 // draft no.). Read the left and right edge strips turned both ways; keep the best structurally valid number.
@@ -475,7 +492,7 @@ async function readEdges(src) {
   for (var side of ['L', 'R']) for (var deg of [270, 90]) {
     msg('หาเลขใบขนที่ขอบกระดาษ…');
     var c = edgeStrip(src, side, deg), r = await ocrPass(c, ['11', 1, Math.min(2400, c.width)]);
-    if (r.q.potLdg && (!best || r.q.dclScore > best.p.dclScore)) best = { p: r.q, dclSrc: c, dclBox: r.dclBox };
+    if (r.q.potLdg && (!best || r.q.dclScore > best.p.dclScore)) best = { p: r.q, dclSrc: c, dclBox: r.dclBox, dclWordBox: r.dclWordBox };
     if (best && best.p.dclScore >= 9) return best;
   }
   return best;
@@ -491,8 +508,27 @@ function otsu(g) {
   return t;
 }
 // Re-read just the declaration-number line, enlarged and cleaned up, letters/digits/hyphen only, two ways
-async function rereadDcl(src, box) {
-  var bh = box.y1 - box.y0, c = crop(src, box, Math.max(1, Math.min(4, 110 / (bh * 1.8 + 8))));
+// The rows the number's digits sit in, found from the right part of the box (text printed over the number, like
+// Thai overlapping its first letters, rarely reaches there). Returns that band across the whole box width.
+function digitBand(src, box) {
+  var c = crop(src, box, 1, 0.4), w = c.width, h = c.height;
+  var d = c.getContext('2d').getImageData(Math.round(w * 0.45), 0, w - Math.round(w * 0.45), h), cw = d.width, g = new Uint8Array(cw * h);
+  for (var i = 0; i < g.length; i++) g[i] = 0.3 * d.data[4 * i] + 0.59 * d.data[4 * i + 1] + 0.11 * d.data[4 * i + 2];
+  var t = otsu(g), rows = [];
+  for (var y = 0; y < h; y++) { var n = 0; for (var x = 0; x < cw; x++) if (g[y * cw + x] < t) n++; rows.push(n > cw * 0.04); }
+  // runs of inked rows; keep the tallest one (a line of digits), ignoring thin rules
+  var best = null, start = -1;
+  for (y = 0; y <= h; y++) {
+    if (y < h && rows[y]) { if (start < 0) start = y; }
+    else if (start >= 0) { if (!best || y - start > best[1] - best[0]) best = [start, y]; start = -1; }
+  }
+  if (!best || best[1] - best[0] < 6) return null;
+  var y0c = box.y0 - (box.y1 - box.y0) * 0.4 - 4, bh = best[1] - best[0];
+  if (y0c < 0) y0c = 0;
+  return { x0: box.x0, x1: box.x1, y0: y0c + best[0] - bh * 0.12, y1: y0c + best[1] + bh * 0.12 };
+}
+async function rereadDcl(src, box, pad) {
+  var bh = box.y1 - box.y0, c = crop(src, box, Math.max(1, Math.min(4, 110 / (bh * (1 + 2 * (pad == null ? 0.4 : pad)) + 8))), pad);
   var x = c.getContext('2d'), id = x.getImageData(0, 0, c.width, c.height), g = new Uint8Array(c.width * c.height);
   for (var i = 0; i < g.length; i++) g[i] = 0.3 * id.data[4 * i] + 0.59 * id.data[4 * i + 1] + 0.11 * id.data[4 * i + 2];
   var t = otsu(g), reads = [];
@@ -501,7 +537,8 @@ async function rereadDcl(src, box) {
     var th = [t, t * 0.85, -1][v], out = x.createImageData(c.width, c.height);
     for (i = 0; i < g.length; i++) { var val = th < 0 ? g[i] : g[i] < th ? 0 : 255; out.data[4 * i] = out.data[4 * i + 1] = out.data[4 * i + 2] = val; out.data[4 * i + 3] = 255; }
     var cc = document.createElement('canvas'); cc.width = c.width; cc.height = c.height; cc.getContext('2d').putImageData(out, 0, 0);
-    reads.push(parseDeclaration((await worker.recognize(cc)).data.text));
+    var rt = (await worker.recognize(cc)).data.text;
+    reads.push(parseDeclaration(rt.replace(/^[0-9|I!\-]{1,2}(?=[A-Z][0-9OQDUILSBZG]{3})/, ''))); // a table border at the edge reads as 1 / |
   }
   await worker.setParameters({ tessedit_char_whitelist: '' });
   return reads;
@@ -521,38 +558,45 @@ async function runOcr(file) {
     var img = await loadImg(file), best = { dcl: null, tax: null };
     var take = function (r, from) {
       var q = r.p;
-      if (q.potLdg && (!best.dcl || q.dclScore > best.dcl.p.dclScore)) best.dcl = { p: q, box: r.dclBox, src: from, reads: r.dclReads || [q] };
+      if (q.potLdg && (!best.dcl || q.dclScore > best.dcl.p.dclScore)) best.dcl = { p: q, box: r.dclBox, wbox: r.dclWordBox, src: from, reads: r.dclReads || [q] };
       if (q.taxId && (!best.tax || taxRank(q) > taxRank(best.tax.p))) best.tax = { p: q, box: r.taxBox, src: from };
     };
     var done = function () { return best.dcl && best.tax && taxIdValid(best.tax.p.taxId); };
     take(await readPhoto(img), img);
-    if (!best.dcl) { var edge = await readEdges(img); if (edge) take({ p: edge.p, dclBox: edge.dclBox }, edge.dclSrc); }
+    if (!best.dcl) { var edge = await readEdges(img); if (edge) take({ p: edge.p, dclBox: edge.dclBox, dclWordBox: edge.dclWordBox }, edge.dclSrc); }
     for (var deg of [90, 270, 180]) {
       if (done()) break;
       msg('ลองหมุนรูป…');
       var rs = rotated(img, deg), rr = await readPhoto(rs, 3);
       take(rr, rs);
-      if (!best.dcl && taxIdValid(rr.p.taxId)) { var edge2 = await readEdges(rs); if (edge2) take({ p: edge2.p, dclBox: edge2.dclBox }, edge2.dclSrc); }
+      if (!best.dcl && taxIdValid(rr.p.taxId)) { var edge2 = await readEdges(rs); if (edge2) take({ p: edge2.p, dclBox: edge2.dclBox, dclWordBox: edge2.dclWordBox }, edge2.dclSrc); }
     }
     var res = { p: { potLdg: '', dclNum: '', dclScore: -99, taxId: '', branch: '' }, dclBox: null };
     var dclSrc = img, src = img;
-    if (best.dcl) { res.p.potLdg = best.dcl.p.potLdg; res.p.dclNum = best.dcl.p.dclNum; res.p.dclScore = best.dcl.p.dclScore; res.dclBox = best.dcl.box; dclSrc = best.dcl.src; res.dclReads = best.dcl.reads; }
+    if (best.dcl) { res.p.potLdg = best.dcl.p.potLdg; res.p.dclNum = best.dcl.p.dclNum; res.p.dclScore = best.dcl.p.dclScore; res.dclBox = best.dcl.box; res.dclWordBox = best.dcl.wbox; dclSrc = best.dcl.src; res.dclReads = best.dcl.reads; }
     if (best.tax) { res.p.taxId = best.tax.p.taxId; res.p.branch = taxIdValid(best.tax.p.taxId) ? best.tax.p.branch : ''; res.taxBox = best.tax.box; src = best.tax.src; }
     var p = res.p;
     if (p.potLdg && res.dclBox) {
       // zoomed re-read: keep the number most reads agree on; flag it if they disagree
-      showCrop('dclCrop', crop(dclSrc, res.dclBox));
+      showCrop('dclCrop', crop(dclSrc, res.dclWordBox || res.dclBox, res.dclWordBox ? 0.25 : 0.4));
       var votes = {}, vote = function (r, w) {
         if (!r.potLdg) return;
         var v = (typeFromDcl(r.dclNum) === 'IMP' ? 'A' : r.potLdg[0]) + r.potLdg.slice(1) + r.dclNum; // A vs N/K on imports isn't a disagreement
         votes[v] = votes[v] || { n: 0, s: -99 }; votes[v].n += w; votes[v].s = Math.max(votes[v].s, r.dclScore);
       };
       (res.dclReads || [p]).forEach(function (r) { vote(r, 1); });
-      (await rereadDcl(dclSrc, res.dclBox)).forEach(function (r) { vote(r, 1.2); });
+      // re-read the number's own words; if that box is too tall for one line (other text printed over or right
+      // above it got merged in), also re-read its lower and upper parts
+      var rb = res.dclWordBox || res.dclBox, bw = rb.x1 - rb.x0, bh = rb.y1 - rb.y0, boxes = [[rb, res.dclWordBox ? 0.1 : 0.4]];
+      if (res.dclWordBox) boxes.push([res.dclBox, 0.4]);
+      var band = digitBand(dclSrc, res.dclBox); if (band) boxes.push([band, 0.05]);
+      if (bw < 6 * bh) boxes.push([{ x0: rb.x0, x1: rb.x1, y0: rb.y0 + bh * 0.4, y1: rb.y1 }, 0.1], [{ x0: rb.x0, x1: rb.x1, y0: rb.y0, y1: rb.y1 - bh * 0.4 }, 0.1]);
+      for (var bi = 0; bi < boxes.length; bi++) (await rereadDcl(dclSrc, boxes[bi][0], boxes[bi][1])).forEach(function (r) { vote(r, 1.2); });
+      window.__votes = votes; // for testing
       var keys = Object.keys(votes).sort(function (a, b) { return votes[b].n - votes[a].n || votes[b].s - votes[a].s; });
       p.potLdg = keys[0].slice(0, 4); p.dclNum = keys[0].slice(4);
       var runnerUp = keys[1] ? votes[keys[1]].n : 0;
-      dclWarn = votes[keys[0]].n < 2 * runnerUp || votes[keys[0]].s < 9; // warn without a clear majority
+      dclWarn = votes[keys[0]].n < 2 * runnerUp || votes[keys[0]].n < 2 || votes[keys[0]].s < 9; // warn without a clear majority, or one read only
     } else if (p.potLdg) dclWarn = p.dclScore < 9;
     if (p.taxId && res.taxBox) showCrop('taxCrop', crop(src, res.taxBox));
     if (p.potLdg && typeFromDcl(p.dclNum) === 'IMP') p.potLdg = 'A' + p.potLdg.slice(1); // import declarations always start with A

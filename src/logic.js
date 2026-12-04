@@ -16,16 +16,22 @@ function splitOptions(total, type, max) {
     if (total % 70 === 0) out.push([withAmt({ mai: '11', sub: '02', units: total / 70, price: 70 })]);
     if (total % 5 === 0 && out.length < max) out.push([withAmt({ mai: '11', sub: '01', units: total / 5, price: 5 })]);
   } else {
-    [500, 300].forEach(function (P) {
-      for (var c = Math.floor(total / P); c >= 1 && out.length < max; c--) {
-        var rem = total - P * c;
-        if (rem % 70 !== 0) continue;
-        var ls = [{ mai: '07', sub: '52', units: c, price: P }];
-        if (rem > 0) ls.push({ mai: '11', sub: '02', units: rem / 70, price: 70 });
-        out.push(ls.map(withAmt));
+    // 07.52 (500 truck / 300 pickup, never mixed) + the rest as 11.02 (divides by 70) or 11.01 (x5).
+    // A rest that divides by 70 is always 11.02. Other 11.01 rests are offered when no 11.02 split fits, or when
+    // small (under 70). Truck first, then 11.02 before 11.01, then the smaller rest.
+    var cands = [];
+    [500, 300].forEach(function (P, pi) {
+      for (var c = Math.floor(total / P); c >= 1; c--) {
+        var rem = total - P * c, ls = [{ mai: '07', sub: '52', units: c, price: P }];
+        if (rem % 70 === 0) cands.push({ k: [pi, 0, rem], ls: rem ? ls.concat({ mai: '11', sub: '02', units: rem / 70, price: 70 }) : ls });
+        else if (rem % 5 === 0) cands.push({ k: [pi, 1, rem], ls: ls.concat({ mai: '11', sub: '01', units: rem / 5, price: 5 }) });
       }
     });
-    if (out.length < max && total % 70 === 0) out.push([withAmt({ mai: '11', sub: '02', units: total / 70, price: 70 })]);
+    if (total % 70 === 0) cands.push({ k: [2, 0, 0], ls: [{ mai: '11', sub: '02', units: total / 70, price: 70 }] });
+    var has1102 = cands.some(function (c) { return c.k[1] === 0; });
+    cands = cands.filter(function (c) { return c.k[1] === 0 || !has1102 || c.k[2] < 70; });
+    cands.sort(function (a, b) { return a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2]; });
+    out = cands.slice(0, max).map(function (c) { return c.ls.map(withAmt); });
   }
   return out;
 }

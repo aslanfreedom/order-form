@@ -103,9 +103,15 @@
     pending = pending.filter(function (x) { return x.type === 'TRN' && mine(x) && !lockedBy(x) && skips().indexOf(x.id) < 0; });
     if (!pending.length) {
       var n = skips().length, b1 = banner('✓ ไม่มีใบผ่านแดนของ ' + esc(WHO) + ' รอในคิว' + (n ? '<br>ข้ามไว้ ' + n + ' ใบ (ยังอยู่ในคิว)' : '') +
-        '<br><button data-r="1" style="margin-top:6px;padding:4px 8px">รีเฟรชคิว</button>');
+        '<br><button data-r="1" style="margin-top:6px;padding:4px 8px">รีเฟรชคิว</button>' +
+        ' <button data-who="1" style="margin-top:6px;padding:4px 8px">เปลี่ยนชื่อ</button>');
       // refresh = run again; skipped items stay skipped until the next fresh click
-      if (b1) b1.onclick = function (e) { this.remove(); if (e.target.getAttribute('data-r')) next(true); };
+      if (b1) b1.onclick = function (e) {
+        var r = e.target.getAttribute('data-r'), wh = e.target.getAttribute('data-who');
+        this.remove();
+        if (wh) askWho();
+        if (r || wh) next(true);
+      };
       else alert('✓ ไม่มีใบผ่านแดนของ ' + WHO + ' รอในคิว'); return;
     }
     it = pending[0];
@@ -357,7 +363,20 @@
     var head = '<b>' + it.potLdg + '-' + it.dclNum + '</b><br>' + summary + ' = ' + it.total + ' บาท<br>' +
       (warn.length ? '⚠ ' + warn.join('<br>⚠ ') + '<br>' : '');
     if (!AUTO) {
-      banner(head + 'ตรวจแล้วกด Update · เหลือในคิว ' + (left - 1), warn.length > 0).onclick = function () { this.remove(); };
+      // clean fill: press Update by itself after a short pause (cancel button); flagged: the user fixes and presses it
+      if (warn.length || window.__OFDRY) {
+        var bw = banner(head + (warn.length ? '<b>ไม่ได้กด Update ให้</b> — แก้แล้วกด Update เอง' : 'ทดสอบ: ไม่ได้กด Update') + ' · เหลือในคิว ' + (left - 1), warn.length > 0);
+        if (bw) bw.onclick = function () { this.remove(); };
+        return;
+      }
+      var cancelled = false, bc = banner(head + 'ไม่มีคำเตือน — กำลังกด Update… · เหลือในคิว ' + (left - 1) +
+        '<br><button data-c="1" style="margin-top:6px;padding:4px 8px">ยกเลิก — ขอตรวจก่อน</button>');
+      if (bc) bc.onclick = function (e) {
+        if (!e.target.getAttribute('data-c')) return;
+        cancelled = true; bc.innerHTML = head + 'ยกเลิกแล้ว — ตรวจแล้วกด Update เอง';
+      };
+      await sleep(1500);
+      if (!cancelled && top.__ofRun === RUN) F('UPD').click(); // watchSave (listener above) confirms and marks it done
       return;
     }
 

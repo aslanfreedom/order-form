@@ -60,6 +60,8 @@
   <input id="cfgDb" placeholder="https://xxxx-default-rtdb.asia-southeast1.firebasedatabase.app">
   <label>รหัสคิว</label>
   <input id="cfgKey">
+  <label>ชื่อของคุณ (ติดไปกับใบที่ส่งเข้าคิว — ใช้ชื่อเดียวกับที่ตั้งในบุ๊กมาร์กบนคอม)</label>
+  <input id="cfgWho" style="font-family:inherit">
   <p><button class="big" id="cfgSave">บันทึก</button></p>
   <div id="bmBox" class="hide">
     <b>ติดตั้งปุ่มบนคอม</b><br>
@@ -290,13 +292,13 @@ var cfg = {};
 try { cfg = JSON.parse(localStorage.getItem('ofcfg') || '{}'); } catch (e) {}
 if (location.hash.length > 1) {
   var h = new URLSearchParams(location.hash.slice(1));
-  if (h.get('k')) { cfg = { db: (h.get('db') || DEFAULT_DB).replace(/\/$/, ''), key: h.get('k') }; localStorage.setItem('ofcfg', JSON.stringify(cfg)); }
+  if (h.get('k')) { cfg = { db: (h.get('db') || DEFAULT_DB).replace(/\/$/, ''), key: h.get('k'), who: cfg.who || '' }; localStorage.setItem('ofcfg', JSON.stringify(cfg)); }
 }
 if (!cfg.db) cfg.db = DEFAULT_DB;
 function Q() { return cfg.db + '/q_' + cfg.key + '/items'; }
 function showSettings(on) {
   $('settings').classList.toggle('hide', !on);
-  $('cfgDb').value = cfg.db || ''; $('cfgKey').value = cfg.key || '';
+  $('cfgDb').value = cfg.db || ''; $('cfgKey').value = cfg.key || ''; $('cfgWho').value = cfg.who || '';
   if (cfg.db && cfg.key) {
     // tiny loader: sets the queue URL, then loads the latest bm.js from this site (so the bookmark never needs reinstalling)
     var base = location.origin + location.pathname.replace(/[^\/]*$/, '');
@@ -309,7 +311,7 @@ function showSettings(on) {
 }
 $('gear').onclick = function () { showSettings($('settings').classList.contains('hide')); };
 $('cfgSave').onclick = function () {
-  cfg = { db: ($('cfgDb').value.trim() || DEFAULT_DB).replace(/\/$/, ''), key: $('cfgKey').value.trim() };
+  cfg = { db: ($('cfgDb').value.trim() || DEFAULT_DB).replace(/\/$/, ''), key: $('cfgKey').value.trim(), who: $('cfgWho').value.trim() };
   localStorage.setItem('ofcfg', JSON.stringify(cfg)); showSettings(true); loadList();
 };
 
@@ -623,13 +625,14 @@ $('dcl').addEventListener('input', function () { if (dclWarn) { dclWarn = false;
 // ---- queue ----
 $('save').onclick = async function () {
   var c = validate(); if (!c) return;
+  if (!cfg.who) { showSettings(true); msg('ใส่ชื่อของคุณในช่องตั้งค่าด้านบนก่อน', true); return; }
   $('save').disabled = true; msg('กำลังบันทึก…');
   try {
     var items = await allItems();
     if (items.some(function (x) { return x.status === 'PENDING' && x.potLdg === c.d.potLdg && x.dclNum === c.d.dclNum; }))
       throw new Error('ใบขนนี้อยู่ในคิวแล้ว');
     var it = { created: new Date().toISOString(), type: type, potLdg: c.d.potLdg, dclNum: c.d.dclNum, taxId: c.tax,
-               branch: c.brn, total: Math.round(Number($('total').value)), lines: c.lines, status: 'PENDING' };
+               branch: c.brn, total: Math.round(Number($('total').value)), lines: c.lines, status: 'PENDING', by: cfg.who };
     await api('/' + Date.now(), { method: 'PUT', body: JSON.stringify(it) });
     msg('✓ เข้าคิวแล้ว: ' + it.potLdg + '-' + it.dclNum);
     ['dcl', 'tax', 'brn', 'total'].forEach(function (id) { $(id).value = ''; });
@@ -649,14 +652,20 @@ async function loadList() {
       var btn = r.status === 'DONE'
         ? '<button class="small" onclick="act(\'' + r.id + '\',\'PENDING\')">คิวใหม่</button>'
         : '<button class="small" onclick="act(\'' + r.id + '\',null)">ลบ</button>';
-      return '<tr><td>' + (r.type === 'TRN' ? 'ผ่านแดน ' : '') + r.potLdg + '-' + r.dclNum + '</td><td>' + r.total +
+      return '<tr><td>' + (r.type === 'TRN' ? 'ผ่านแดน ' : '') + esc(r.potLdg + '-' + r.dclNum) +
+        '<br><small style="color:#667">' + esc(r.by || 'ไม่ระบุชื่อ') + '</small></td><td>' + esc(r.total) +
         '</td><td class="st-' + r.status + '">' + (r.status === 'DONE' ? 'เสร็จ' : 'รอ') + '</td><td>' + btn + '</td></tr>';
     }).join('');
   } catch (e) { msg('โหลดคิวไม่ได้: ' + e.message, true); }
 }
+function esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
 async function act(id, status) {
-  if (status) await api('/' + id, { method: 'PATCH', body: JSON.stringify({ status: status }) });
-  else await api('/' + id, { method: 'DELETE' });
+  if (status) await api('/' + id, { method: 'PATCH', body: JSON.stringify({ status: status, lock: null }) });
+  else {
+    var by = ((await api('/' + id)) || {}).by;
+    if (!confirm(by && by !== cfg.who ? 'ใบนี้เป็นของ ' + by + ' — ลบออกจากคิว?' : 'ลบใบนี้ออกจากคิว?')) return;
+    await api('/' + id, { method: 'DELETE' });
+  }
   loadList();
 }
 $('refresh').onclick = loadList;

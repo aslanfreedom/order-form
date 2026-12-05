@@ -44,7 +44,7 @@ simplest change, surgical edits, verify.
 
 ## Testing
 - `node test.js && node test_dcl.js` — logic tests (must print 0 FAIL).
-- `python3 tools/mock_tms/s1.py` (and s2.py fix|stop|manual|onload, s3.py, s4.py auto|manual) — runs `bm.js` end to end against a
+- `python3 tools/mock_tms/s1.py` (and s2.py fix|stop|manual|onload, s3.py, s4.py auto|manual, s5.py) — runs `bm.js` end to end against a
   mock of the e-Transition pages and the queue (Playwright). Run `node build.js` first.
 - `tools/ocr/app_test.py <photos>` — runs the real phone page headless with local Tesseract
   (`npm i tesseract.js@5 @tesseract.js-data/eng`); prints the fields read per photo.

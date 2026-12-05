@@ -1,11 +1,12 @@
 // Served as bm.js and loaded by the bookmark (a tiny loader that sets window.__OFQ to the queue URL).
 // Editing this file updates every installed bookmark — no reinstall needed.
 (async function () {
+  var SELF = (document.currentScript && document.currentScript.src.split('?')[0]) || 'https://aslanfreedom.github.io/order-form/bm.js';
   var Q = window.__OFQ;
   if (!Q) { alert('บุ๊กมาร์กไม่มีรหัสคิว — ติดตั้งใหม่จากหน้าแอป (⚙)'); return; }
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   var until = async function (fn, ms) {
-    for (var t = 0; t < ms; t += 150) { if (fn()) return true; await sleep(150); }
+    for (var t = 0; t < ms; t += 150) { try { if (fn()) return true; } catch (e) {} await sleep(150); }
     return false;
   };
   function find(w, name) {
@@ -42,6 +43,19 @@
   var m = top.location.pathname.match(/^\/(IMP|TMS)\//);
   if (!m) { alert('เปิดระบบ e-Import หรือ e-Transition ก่อน แล้วกดบุ๊กมาร์กอีกครั้ง'); return; }
   var SYS = m[1], TYPE = SYS === 'TMS' ? 'TRN' : 'IMP';
+  // "fill + Update + print" bookmark (window.__OFAUTO): e-Transition only. Takes transit items one by one; a clean
+  // fill is saved and printed by itself, then the next item starts. Anything flagged stops and waits for the user.
+  var AUTO = !!window.__OFAUTO && SYS === 'TMS', RUN = top.__ofRun = Date.now();
+  var alive = function () { return top.__ofRun === RUN && !top.__ofStop; };
+  var skips = function () { try { return JSON.parse(store('ofSkip') || '[]'); } catch (e) { return []; } };
+  if (!window.__OFCHAIN) { store('ofSkip', null); top.__ofStop = false; } // a fresh click starts over
+  window.__OFCHAIN = false;
+  var next = function (force) { // run this script again for the next item
+    if (!force && !alive()) return;
+    window.__OFCHAIN = true;
+    var s = document.createElement('script'); s.src = SELF + '?' + Date.now();
+    (document.head || document.documentElement).appendChild(s);
+  };
   var pending = Object.keys(all).map(function (k) { var x = all[k]; x.id = k; return x; })
     .filter(function (x) { return x.status === 'PENDING'; })
     .sort(function (a, b) { return a.id < b.id ? -1 : 1; });
@@ -64,6 +78,14 @@
   store('ofPick', null);
   if (want) it = pending.filter(function (x) { return x.id === want && x.type === TYPE; })[0] || null;
   if (!it && pending.length === 1 && pending[0].type === TYPE) it = pending[0];
+  if (AUTO) {
+    pending = pending.filter(function (x) { return x.type === 'TRN' && skips().indexOf(x.id) < 0; });
+    if (!pending.length) {
+      var n = skips().length, b1 = banner('✓ ไม่มีใบผ่านแดนรอในคิว' + (n ? '<br>ข้ามไว้ ' + n + ' ใบ (ยังอยู่ในคิว)' : ''));
+      if (b1) b1.onclick = function () { this.remove(); }; else alert('✓ ไม่มีใบผ่านแดนรอในคิว'); return;
+    }
+    it = pending[0];
+  }
   if (!it) {
     if (!pending.length) { var b0 = banner('✓ ไม่มีใบรอในคิว'); if (b0) b0.onclick = function () { this.remove(); }; else alert('✓ ไม่มีใบรอในคิว'); return; }
     var bp = banner('<b>เลือกใบที่จะกรอก</b> <span style="float:right;cursor:pointer" data-x="1">✕</span>' +
@@ -145,12 +167,69 @@
     if (ok) {
       var no = val(formWin(), 'ordNum');
       await markDone(it.id, no);
+      if (AUTO) return no;
       banner('✓ บันทึกแล้ว ' + it.potLdg + '-' + it.dclNum + '<br>Order Form No ' + no + '<br>คลิกบุ๊กมาร์กสำหรับใบถัดไป').onclick = function () { this.remove(); };
+      return no;
     } else {
       var b = banner('ยังยืนยันไม่ได้ว่าบันทึกสำเร็จ — ใบนี้ยังอยู่ในคิว<br>' +
         '<button id="__ofdone" style="margin-top:6px;padding:4px 8px">บันทึกแล้วจริง — ตัดออกจากคิว</button>', true);
       if (b) b.querySelector('#__ofdone').onclick = function () { markDone(it.id, ''); b.innerHTML = '✓ ตัดออกจากคิวแล้ว'; b.style.background = '#1f6b35'; };
+      return '';
     }
+  }
+
+  // Print a saved order: search it on the Order Form page, open its print dialog, press Print, close the windows
+  // after printing. Returns false (with a message) if a step can't be done; the order is already saved either way.
+  async function printOrder(ord) {
+    var cf = top.frames['frameset'] || top.frames[2];
+    cf.location.href = '/' + SYS + '/Ent/' + SYS + 'E4160.jsp';
+    var sw = null;
+    if (!(await until(function () { sw = find(top, 'ordNumSrh'); return sw && sw.document.readyState === 'complete' && !formWin(); }, 15000))) return 'เปิดหน้าค้นหาไม่ได้';
+    var sd = sw.document;
+    sd.getElementsByName('ordNumSrh')[0].value = ord;
+    sd.getElementsByName('SRH')[0].click();
+    var td = null;
+    if (!(await until(function () {
+      var x = find(top, 'ordNumSrh'); if (!x || x.document === sd || x.document.readyState !== 'complete') return false;
+      td = [].slice.call(x.document.querySelectorAll('[onclick*="linkOrd"]')).filter(function (e) { return e.getAttribute('onclick').indexOf(ord) >= 0; })[0];
+      return td;
+    }, 15000))) return 'หาแถวที่มีรูปเครื่องปริ้นท์ไม่เจอ';
+    var hw = td.ownerDocument.defaultView, pf = null;
+    td.click();
+    if (!(await until(function () {
+      var p = hw.popupWindow; if (!p || p.closed) return false;
+      pf = p.frames[0];
+      return pf && pf.document.readyState === 'complete' && val(pf, 'ordNum') === ord && pf.document.getElementsByName('PRN')[0];
+    }, 15000))) return 'หน้าต่างปริ้นท์ไม่ขึ้น';
+    if (window.__OFDRY) { hw.popupWindow.close(); return 'ทดสอบ: ไม่ได้กด Print'; }
+    var dlg = hw.popupWindow, rpt = null, op = pf.open;
+    pf.open = function () { rpt = op.apply(pf, arguments); return rpt; };
+    var closeAll = function () { try { if (rpt && !rpt.closed) rpt.close(); } catch (e) {} try { if (dlg && !dlg.closed) dlg.close(); } catch (e) {} };
+    pf.document.getElementsByName('PRN')[0].click();
+    // the report page calls print() as it loads: wrap it to close the windows once the print dialog is done
+    var wrapped = false, called = false;
+    for (var k = 0; k < 750; k++) {
+      try {
+        if (rpt && !rpt.closed && /REP8040Servlet/.test(rpt.location.pathname)) {
+          if (rpt.document.readyState !== 'complete') {
+            var pr = rpt.print;
+            rpt.print = function () { called = true; pr.call(rpt); setTimeout(closeAll, 1000); };
+            wrapped = true;
+          }
+          break;
+        }
+      } catch (e) {}
+      await sleep(40);
+    }
+    // wait until the report window is gone (printed and closed) before going on, at most 2 minutes. If the page
+    // printed before the hook (its print() blocks loading, so it is done once the page is complete), close it here.
+    if (wrapped) {
+      await until(function () { return rpt.closed || rpt.document.readyState === 'complete'; }, 120000);
+      await sleep(2000);
+      if (!called) closeAll();
+      await until(function () { return rpt.closed; }, 120000);
+    }
+    return true;
   }
 
   async function fill(it, left) {
@@ -184,11 +263,54 @@
       if (A('rctMaiCde')[i].value !== l.mai || A('rctSubCde')[i].value !== l.sub || Number(A('dtyAmt')[i].value.replace(/,/g, '')) !== l.amt)
         warn.push('แถว ' + (i + 1) + ' ไม่ตรง ต้องเป็น ' + l.mai + '.' + l.sub + ' = ' + l.amt);
     }
-    F('UPD').addEventListener('click', function () { watchSave(it); }, { once: true });
+    // the form as the system holds it must match the queued item
+    var num = function (v) { return Number(String(v).replace(/,/g, '')); }, sum = 0;
+    for (i = 0; i < A('dtyAmt').length; i++) sum += num(A('dtyAmt')[i].value) || 0;
+    if (F('potLdg').value !== it.potLdg || F('dclNum').value !== it.dclNum) warn.push('เลขใบขนบนฟอร์มไม่ตรงกับคิว');
+    if (F('cmpTaxNum').value !== it.taxId || F('cmpBrn').value !== it.branch) warn.push('เลขผู้เสียภาษี/สาขาบนฟอร์มไม่ตรงกับคิว');
+    if (A('rctMaiCde').length !== it.lines.length) warn.push('จำนวนแถวไม่ตรง (' + A('rctMaiCde').length + ' แถว)');
+    if (num(F('totTax').value) !== it.total || sum !== it.total) warn.push('ยอดรวมไม่ตรง: Total Tax ' + F('totTax').value + ' / รวมแถว ' + sum + ' / คิว ' + it.total);
+
+    var saving = null;
+    F('UPD').addEventListener('click', function () { saving = watchSave(it); }, { once: true });
     var summary = it.lines.map(function (l) { return l.mai + '.' + l.sub + '×' + l.units; }).join(' + ');
-    banner('<b>' + it.potLdg + '-' + it.dclNum + '</b><br>' + summary + ' = ' + it.total + ' บาท<br>' +
-      (warn.length ? '⚠ ' + warn.join('<br>⚠ ') + '<br>' : '') +
-      'ตรวจแล้วกด Update · เหลือในคิว ' + (left - 1), warn.length > 0).onclick = function () { this.remove(); };
+    var head = '<b>' + it.potLdg + '-' + it.dclNum + '</b><br>' + summary + ' = ' + it.total + ' บาท<br>' +
+      (warn.length ? '⚠ ' + warn.join('<br>⚠ ') + '<br>' : '');
+    if (!AUTO) {
+      banner(head + 'ตรวจแล้วกด Update · เหลือในคิว ' + (left - 1), warn.length > 0).onclick = function () { this.remove(); };
+      return;
+    }
+
+    // ---- auto: Update (if clean) -> confirm saved -> print -> next item ----
+    var bar = function (html, bad) {
+      var b = banner(head + html + '<br><button data-stop="1" style="margin-top:6px;padding:4px 8px">หยุดทำต่อ</button>' +
+        (bad ? ' <button data-skip="1" style="margin-top:6px;padding:4px 8px">ข้ามใบนี้</button>' : ''), bad);
+      if (b) b.onclick = function (e) {
+        if (e.target.getAttribute('data-stop')) { top.__ofStop = true; b.innerHTML = 'หยุดแล้ว — ใบนี้' + (saving ? 'จะปริ้นท์ให้เมื่อบันทึกเสร็จ' : 'ยังไม่ได้บันทึก') + '<br>กดบุ๊กมาร์กเพื่อทำต่อ'; }
+        if (e.target.getAttribute('data-skip')) {
+          store('ofSkip', JSON.stringify(skips().concat(it.id))); b.innerHTML = 'ข้ามแล้ว — ไปใบถัดไป…'; top.__ofRun = 0;
+          (top.frames['frameset'] || top.frames[2]).location.href = '/' + SYS + '/Ent/' + SYS + 'E4160.jsp'; // drop the unsaved form
+          until(function () { var x = find(top, 'ordNumSrh'); return x && x.document.readyState === 'complete' && !formWin(); }, 15000).then(function () { next(true); });
+        }
+      };
+      return b;
+    };
+    if (warn.length) {
+      bar('<b>ไม่ได้กด Update ให้</b> — แก้แล้วกด Update เอง จะปริ้นท์และทำใบถัดไปต่อ · เหลือ ' + (left - 1), true);
+    } else {
+      bar('ไม่มีคำเตือน — กำลังกด Update… · เหลือ ' + (left - 1));
+      await sleep(1000);
+      if (!alive()) return;
+      if (window.__OFDRY) { bar('ทดสอบ: พร้อมกด Update (ไม่ได้กดจริง)'); return; }
+      F('UPD').click();
+    }
+    if (!(await until(function () { return saving || top.__ofRun !== RUN; }, 900000)) || top.__ofRun !== RUN) return;
+    var ord = await saving;
+    if (!ord) return; // not confirmed: watchSave's banner asks the user
+    banner('✓ บันทึกแล้ว Order Form ' + ord + ' — กำลังปริ้นท์…');
+    var pr = await printOrder(ord);
+    if (pr !== true) { alert('บันทึกแล้ว Order Form ' + ord + ' แต่' + pr + ' — ปริ้นท์เอง แล้วกดบุ๊กมาร์กเพื่อทำต่อ'); return; }
+    next();
   }
 
   fill(it, left);

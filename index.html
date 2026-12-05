@@ -67,6 +67,10 @@
     <a class="bm" id="bm" href="#">กรอกใบสั่งเก็บ</a><br><br>
     <small>ลากไม่ได้: เพิ่มบุ๊กมาร์กเอง แล้ววางโค้ดนี้ในช่อง URL</small>
     <textarea id="bmCode" readonly onclick="this.select()"></textarea>
+    <br><br><b>ปุ่มที่ 2: กรอก + Update + ปริ้นท์ (ผ่านแดน)</b><br>
+    <small>ใช้ใน e-Transition: ทำใบผ่านแดนในคิวต่อกันทีละใบ ใบที่ไม่มีคำเตือนจะกด Update และปริ้นท์ให้เอง ใบที่มีคำเตือนจะหยุดรอ</small><br><br>
+    <a class="bm" id="bmAuto" href="#">กรอก+ปริ้นท์ ผ่านแดน</a><br><br>
+    <textarea id="bmAutoCode" readonly onclick="this.select()"></textarea>
   </div>
 </div>
 
@@ -299,6 +303,8 @@ function showSettings(on) {
     var code = "javascript:(function(){window.__OFQ='" + Q() + "';var d=document,s=d.createElement('script');" +
       "s.src='" + base + "bm.js?'+Date.now();(d.head||d.documentElement).appendChild(s)})()";
     $('bm').href = code; $('bmCode').value = code; $('bmBox').classList.remove('hide');
+    var auto = code.replace("window.__OFQ=", "window.__OFAUTO=1;window.__OFQ=");
+    $('bmAuto').href = auto; $('bmAutoCode').value = auto;
   }
 }
 $('gear').onclick = function () { showSettings($('settings').classList.contains('hide')); };

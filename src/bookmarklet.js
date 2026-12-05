@@ -109,16 +109,38 @@
   }
   while (!it) {
     if (!pending.length) { var b0 = banner('✓ ไม่มีใบรอในคิว'); if (b0) b0.onclick = function () { this.remove(); }; else alert('✓ ไม่มีใบรอในคิว'); return; }
-    var bp = banner('<b>เลือกใบที่จะกรอก</b> <span style="float:right;cursor:pointer" data-x="1">✕</span>' +
-      '<br><small>ชื่อ: ' + esc(WHO) + ' · <u style="cursor:pointer" data-who="1">เปลี่ยนชื่อ</u></small>' +
-      '<div style="max-height:60vh;overflow:auto;margin-top:6px">' + pending.map(function (x, k) {
-        var other = x.type !== TYPE, lk = lockedBy(x), ok = mine(x) && !lk;
-        return '<button data-k="' + k + '" style="display:block;width:100%;text-align:left;margin:4px 0;padding:6px 8px;font-size:14px;' +
-          (ok && !other ? '' : 'opacity:.6') + '"><b>' + esc(x.potLdg + '-' + x.dclNum.slice(0, 5) + '-' + x.dclNum.slice(5)) + '</b> · ' +
-          Number(x.total).toLocaleString() + ' บ.' +
-          (x.type === 'TRN' ? ' · ผ่านแดน' : ' · ขาเข้า') + (other ? ' (เปลี่ยนระบบ)' : '') +
-          '<br><small>' + (mine(x) ? 'ของฉัน' : '⚠ ของ ' + esc(x.by || 'ไม่ระบุชื่อ')) + (lk ? ' · ' + esc(lk) + ' กำลังกรอกอยู่' : '') + '</small></button>';
-      }).join('') + '</div>');
+    // picker: a white panel; my items for this system first, the rest under "ของคนอื่น / อีกระบบ"
+    var row = function (x, k) {
+      var lk = lockedBy(x), trn = x.type === 'TRN', note = [];
+      if (x.type !== TYPE) note.push('อยู่ ' + (trn ? 'e-Transition' : 'e-Import') + ' — จะพาไปหน้านั้น');
+      if (!mine(x)) note.push('<span class="w">ของ ' + esc(x.by || 'ไม่ระบุชื่อ') + '</span>');
+      if (lk) note.push('<span class="w">' + esc(lk) + ' กำลังกรอกอยู่</span>');
+      return '<button class="r" data-k="' + k + '"><span><b class="n">' + esc(x.potLdg + '-' + x.dclNum.slice(0, 5) + '-' + x.dclNum.slice(5)) +
+        '</b><span class="c' + (trn ? ' t' : '') + '">' + (trn ? 'ผ่านแดน' : 'ขาเข้า') + '</span>' +
+        (note.length ? '<small>' + note.join(' · ') + '</small>' : '') + '</span><b class="a">' + Number(x.total).toLocaleString() + ' ฿</b></button>';
+    };
+    var top1 = function (x) { return mine(x) && x.type === TYPE && !lockedBy(x); };
+    var g1 = '', g2 = '';
+    pending.forEach(function (x, k) { if (top1(x)) g1 += row(x, k); else g2 += row(x, k); });
+    var bp = banner('<style>' +
+      '#__ofb .h{background:#1f6b35;color:#fff;padding:10px 14px;display:flex;align-items:center;gap:8px}' +
+      '#__ofb .h b{font-size:15px;flex:1}#__ofb .h span{cursor:pointer;font-size:18px;line-height:1;padding:0 2px}' +
+      '#__ofb .u{padding:7px 14px;font-size:12px;color:#556;border-bottom:1px solid #e3e8e3}#__ofb .u u{cursor:pointer;color:#1f6b35}' +
+      '#__ofb .l{max-height:60vh;overflow:auto;padding:4px 0}' +
+      '#__ofb .g{padding:8px 14px 2px;font-size:11px;color:#889;letter-spacing:.3px}' +
+      '#__ofb .r{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #f0f2f0;padding:9px 14px;cursor:pointer;font:inherit;color:inherit}' +
+      '#__ofb .r:hover{background:#eef6f0}#__ofb .r>span{flex:1;min-width:0}' +
+      '#__ofb .n{font:600 14px ui-monospace,Consolas,monospace}#__ofb .a{font-size:15px;white-space:nowrap}' +
+      '#__ofb .c{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:9px;font-size:11px;background:#e3f0e6;color:#1f6b35;vertical-align:1px}' +
+      '#__ofb .c.t{background:#fdf0d9;color:#8a5300}' +
+      '#__ofb small{display:block;margin-top:3px;font-size:12px;color:#667}#__ofb .w{color:#b25a00}' +
+      '#__ofb .e{padding:12px 14px;font-size:13px;color:#667}' +
+      '</style><div class="h"><b>เลือกใบที่จะกรอก (' + pending.length + ')</b><span data-x="1" title="ปิด">✕</span></div>' +
+      '<div class="u">ชื่อ: <b>' + esc(WHO) + '</b> · <u data-who="1">เปลี่ยนชื่อ</u></div><div class="l">' +
+      (g1 ? '<div class="g">ของฉัน · ' + (SYS === 'TMS' ? 'e-Transition' : 'e-Import') + '</div>' + g1 : '<div class="e">ไม่มีใบของ ' + esc(WHO) + ' ในระบบนี้</div>') +
+      (g2 ? '<div class="g">ของคนอื่น / อีกระบบ</div>' + g2 : '') + '</div>');
+    if (bp) bp.style.cssText = 'position:fixed;top:8px;right:8px;z-index:99999;width:420px;max-width:calc(100vw - 16px);background:#fff;color:#1d2a1f;' +
+      'border-radius:10px;overflow:hidden;box-shadow:0 8px 28px rgba(0,0,0,.25);font:14px system-ui,Segoe UI,Tahoma,sans-serif';
     if (!bp) { alert('เปิดหน้าในระบบก่อน แล้วกดบุ๊กมาร์กอีกครั้ง'); return; }
     var pick = await new Promise(function (res) {
       bp.onclick = function (e) {

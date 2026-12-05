@@ -108,7 +108,6 @@
     it = pending[0];
   }
   while (!it) {
-    if (!pending.length) { var b0 = banner('✓ ไม่มีใบรอในคิว'); if (b0) b0.onclick = function () { this.remove(); }; else alert('✓ ไม่มีใบรอในคิว'); return; }
     // picker: a white panel; my items for this system first, the rest under "ของคนอื่น / อีกระบบ"
     var row = function (x, k) {
       var lk = lockedBy(x), trn = x.type === 'TRN', note = [];
@@ -136,19 +135,20 @@
       '#__ofb small{display:block;margin-top:3px;font-size:12px;color:#667}#__ofb .w{color:#b25a00}' +
       '#__ofb .e{padding:12px 14px;font-size:13px;color:#667}' +
       '</style><div class="h"><b>เลือกใบที่จะกรอก (' + pending.length + ')</b><span data-x="1" title="ปิด">✕</span></div>' +
-      '<div class="u">ชื่อ: <b>' + esc(WHO) + '</b> · <u data-who="1">เปลี่ยนชื่อ</u></div><div class="l">' +
-      (g1 ? '<div class="g">ของฉัน · ' + (SYS === 'TMS' ? 'e-Transition' : 'e-Import') + '</div>' + g1 : '<div class="e">ไม่มีใบของ ' + esc(WHO) + ' ในระบบนี้</div>') +
+      '<div class="u">ชื่อ: <b>' + esc(WHO) + '</b> · <u data-who="1">เปลี่ยนชื่อ</u> · <u data-r="1">รีเฟรชคิว</u></div><div class="l">' +
+      (!pending.length ? '<div class="e">✓ ไม่มีใบรอในคิว</div>' : g1 ? '<div class="g">ของฉัน · ' + (SYS === 'TMS' ? 'e-Transition' : 'e-Import') + '</div>' + g1 : '<div class="e">ไม่มีใบของ ' + esc(WHO) + ' ในระบบนี้</div>') +
       (g2 ? '<div class="g">ของคนอื่น / อีกระบบ</div>' + g2 : '') + '</div>');
     if (bp) bp.style.cssText = 'position:fixed;top:8px;right:8px;z-index:99999;width:420px;max-width:calc(100vw - 16px);background:#fff;color:#1d2a1f;' +
       'border-radius:10px;overflow:hidden;box-shadow:0 8px 28px rgba(0,0,0,.25);font:14px system-ui,Segoe UI,Tahoma,sans-serif';
     if (!bp) { alert('เปิดหน้าในระบบก่อน แล้วกดบุ๊กมาร์กอีกครั้ง'); return; }
     var pick = await new Promise(function (res) {
       bp.onclick = function (e) {
-        var t = e.target.closest ? e.target.closest('[data-k],[data-x],[data-who]') : null; if (!t) return;
-        bp.remove(); res(t.hasAttribute('data-x') ? null : t.hasAttribute('data-who') ? 'who' : pending[Number(t.getAttribute('data-k'))]);
+        var t = e.target.closest ? e.target.closest('[data-k],[data-x],[data-who],[data-r]') : null; if (!t) return;
+        bp.remove(); res(t.hasAttribute('data-x') ? null : t.hasAttribute('data-who') ? 'who' : t.hasAttribute('data-r') ? 'r' : pending[Number(t.getAttribute('data-k'))]);
       };
     });
     if (!pick) return;
+    if (pick === 'r') { next(true); return; } // run again: fresh queue
     if (pick === 'who') { askWho(); order(); continue; }
     var lk = lockedBy(pick);
     if (lk && !confirm(lk + ' กำลังกรอกใบนี้อยู่ — กรอกแทน?')) continue;

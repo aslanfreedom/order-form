@@ -19,8 +19,11 @@
   var patch = function (id, data) {
     return fetch(Q + '/' + id + '.json', { method: 'PATCH', keepalive: true, body: JSON.stringify(data) });
   };
+  // resolves true only when the queue really took it: a Firebase error (HTTP 4xx/5xx) or no network = false,
+  // and the item must then not be treated as done (the auto run would pick it up again and save it twice)
   var markDone = function (id, ordNum) {
-    return patch(id, { status: 'DONE', doneAt: new Date().toISOString(), ordNum: ordNum || '', lock: null });
+    return patch(id, { status: 'DONE', doneAt: new Date().toISOString(), ordNum: ordNum || '', lock: null })
+      .then(function (r) { return r.ok; }, function () { return false; });
   };
   // Who is using this PC: kept in this browser (portal.customs.net), so both bookmarks and both systems share it.
   // Queue items carry the phone user's name (x.by); items of other people need a confirm, the auto run skips them.
@@ -203,14 +206,29 @@
     }, 60000);
     if (ok) {
       var no = val(formWin(), 'ordNum');
-      await markDone(it.id, no);
+      if (!(await markDone(it.id, no))) {
+        top.__ofStop = true; // the auto run stops here: the next click would fill this item again
+        var bf = banner('บันทึกแล้ว Order Form ' + esc(no) + ' แต่ตัดออกจากคิวไม่ได้ (เน็ต/Firebase มีปัญหา)<br><b>ห้ามกรอกใบนี้ซ้ำ</b>' +
+          (AUTO ? ' · ยังไม่ได้ปริ้นท์ ปริ้นท์เอง' : '') +
+          '<br><button id="__ofretry" style="margin-top:6px;padding:4px 8px">ลองตัดออกจากคิวอีกครั้ง</button>', true);
+        if (bf) bf.querySelector('#__ofretry').onclick = async function () {
+          if (await markDone(it.id, no)) { bf.innerHTML = '✓ ตัดออกจากคิวแล้ว — กดบุ๊กมาร์กเพื่อทำต่อ'; bf.style.background = '#1f6b35'; }
+          else alert('ยังตัดออกจากคิวไม่ได้ — เช็กอินเทอร์เน็ตแล้วลองอีกครั้ง');
+        };
+        else alert('บันทึกแล้ว Order Form ' + no + ' แต่ตัดออกจากคิวไม่ได้ — ห้ามกรอกใบนี้ซ้ำ ลบออกจากคิวในแอปมือถือ');
+        return '';
+      }
       if (AUTO) return no;
-      banner('✓ บันทึกแล้ว ' + it.potLdg + '-' + it.dclNum + '<br>Order Form No ' + no + '<br>คลิกบุ๊กมาร์กสำหรับใบถัดไป').onclick = function () { this.remove(); };
+      var bd = banner('✓ บันทึกแล้ว ' + it.potLdg + '-' + it.dclNum + '<br>Order Form No ' + no + '<br>คลิกบุ๊กมาร์กสำหรับใบถัดไป');
+      if (bd) bd.onclick = function () { this.remove(); };
       return no;
     } else {
       var b = banner('ยังยืนยันไม่ได้ว่าบันทึกสำเร็จ — ใบนี้ยังอยู่ในคิว<br>' +
         '<button id="__ofdone" style="margin-top:6px;padding:4px 8px">บันทึกแล้วจริง — ตัดออกจากคิว</button>', true);
-      if (b) b.querySelector('#__ofdone').onclick = function () { markDone(it.id, ''); b.innerHTML = '✓ ตัดออกจากคิวแล้ว'; b.style.background = '#1f6b35'; };
+      if (b) b.querySelector('#__ofdone').onclick = async function () {
+        if (await markDone(it.id, '')) { b.innerHTML = '✓ ตัดออกจากคิวแล้ว'; b.style.background = '#1f6b35'; }
+        else alert('ตัดออกจากคิวไม่ได้ — เช็กอินเทอร์เน็ตแล้วลองอีกครั้ง');
+      };
       return '';
     }
   }

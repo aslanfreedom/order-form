@@ -19,9 +19,20 @@
   var patch = function (id, data) {
     return fetch(Q + '/' + id + '.json', { method: 'PATCH', keepalive: true, body: JSON.stringify(data) });
   };
+  // resolves true only when the queue really took it: a Firebase error (HTTP 4xx/5xx) or no network = false,
+  // and the item must then not be treated as done (the auto run would pick it up again and save it twice)
   var markDone = function (id, ordNum) {
-    return patch(id, { status: 'DONE', doneAt: new Date().toISOString(), ordNum: ordNum || '' });
+    return patch(id, { status: 'DONE', doneAt: new Date().toISOString(), ordNum: ordNum || '', lock: null })
+      .then(function (r) { return r.ok; }, function () { return false; });
   };
+  // Who is using this PC: kept in this browser (portal.customs.net), so both bookmarks and both systems share it.
+  // Queue items carry the phone user's name (x.by); items of other people need a confirm, the auto run skips them.
+  var norm = function (s) { return String(s || '').trim().toLowerCase(); };
+  var WHO = ''; try { WHO = localStorage.getItem('ofWho') || ''; } catch (e) {}
+  var setWho = function (v) { WHO = v; try { localStorage.setItem('ofWho', v); } catch (e) {} };
+  var mine = function (x) { return !!x.by && norm(x.by) === norm(WHO); };
+  var LOCK_MS = 10 * 60000; // a fill left open longer than this no longer holds the item
+  var lockedBy = function (x) { return x.lock && norm(x.lock.by) !== norm(WHO) && Date.now() - x.lock.at < LOCK_MS ? x.lock.by : ''; };
   // banner lives in the form frame; it is redrawn after the frame reloads
   var banner = function (html, bad) {
     var w = formWin() || find(top, 'NEW') || top.frames['frameset'] || top.frames[2]; if (!w || !w.document.body) return null;
@@ -59,6 +70,13 @@
   var pending = Object.keys(all).map(function (k) { var x = all[k]; x.id = k; return x; })
     .filter(function (x) { return x.status === 'PENDING'; })
     .sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+  var askWho = function () {
+    var names = Object.keys(all).map(function (k) { return all[k].by; }).filter(function (n, i, a) { return n && a.indexOf(n) === i; });
+    var v = prompt('ชื่อของคุณ (ให้ตรงกับที่ตั้งในแอปมือถือ)' + (names.length ? '\nชื่อที่มีในคิว: ' + names.join(', ') : ''), WHO);
+    if (v && v.trim()) setWho(v.trim());
+    return !!WHO;
+  };
+  if (!WHO && !askWho()) return;
   var w = formWin();
 
   // catch-up: the form on screen is a saved order for a queued declaration -> mark it done
@@ -73,37 +91,47 @@
   }
 
   // ---- pick the item: list everything waiting (this system's items first) ----
-  pending.sort(function (a, b) { return (b.type === TYPE) - (a.type === TYPE) || (a.id < b.id ? -1 : 1); });
+  // mine first, then this system's, then oldest
+  var order = function () { pending.sort(function (a, b) { return mine(b) - mine(a) || (b.type === TYPE) - (a.type === TYPE) || (a.id < b.id ? -1 : 1); }); };
+  order();
   var it = null, want = store('ofPick');
   store('ofPick', null);
   if (want) it = pending.filter(function (x) { return x.id === want && x.type === TYPE; })[0] || null;
-  if (!it && pending.length === 1 && pending[0].type === TYPE) it = pending[0];
+  if (!it && pending.length === 1 && pending[0].type === TYPE && mine(pending[0]) && !lockedBy(pending[0])) it = pending[0];
   if (AUTO) {
-    pending = pending.filter(function (x) { return x.type === 'TRN' && skips().indexOf(x.id) < 0; });
+    // only my own transit items; someone else's (or an unnamed one) is done with the first bookmark
+    pending = pending.filter(function (x) { return x.type === 'TRN' && mine(x) && !lockedBy(x) && skips().indexOf(x.id) < 0; });
     if (!pending.length) {
-      var n = skips().length, b1 = banner('✓ ไม่มีใบผ่านแดนรอในคิว' + (n ? '<br>ข้ามไว้ ' + n + ' ใบ (ยังอยู่ในคิว)' : ''));
-      if (b1) b1.onclick = function () { this.remove(); }; else alert('✓ ไม่มีใบผ่านแดนรอในคิว'); return;
+      var n = skips().length, b1 = banner('✓ ไม่มีใบผ่านแดนของ ' + esc(WHO) + ' รอในคิว' + (n ? '<br>ข้ามไว้ ' + n + ' ใบ (ยังอยู่ในคิว)' : ''));
+      if (b1) b1.onclick = function () { this.remove(); }; else alert('✓ ไม่มีใบผ่านแดนของ ' + WHO + ' รอในคิว'); return;
     }
     it = pending[0];
   }
-  if (!it) {
+  while (!it) {
     if (!pending.length) { var b0 = banner('✓ ไม่มีใบรอในคิว'); if (b0) b0.onclick = function () { this.remove(); }; else alert('✓ ไม่มีใบรอในคิว'); return; }
     var bp = banner('<b>เลือกใบที่จะกรอก</b> <span style="float:right;cursor:pointer" data-x="1">✕</span>' +
+      '<br><small>ชื่อ: ' + esc(WHO) + ' · <u style="cursor:pointer" data-who="1">เปลี่ยนชื่อ</u></small>' +
       '<div style="max-height:60vh;overflow:auto;margin-top:6px">' + pending.map(function (x, k) {
-        var other = x.type !== TYPE;
+        var other = x.type !== TYPE, lk = lockedBy(x), ok = mine(x) && !lk;
         return '<button data-k="' + k + '" style="display:block;width:100%;text-align:left;margin:4px 0;padding:6px 8px;font-size:14px;' +
-          (other ? 'opacity:.75' : '') + '"><b>' + esc(x.potLdg + '-' + x.dclNum.slice(0, 5) + '-' + x.dclNum.slice(5)) + '</b> · ' +
+          (ok && !other ? '' : 'opacity:.6') + '"><b>' + esc(x.potLdg + '-' + x.dclNum.slice(0, 5) + '-' + x.dclNum.slice(5)) + '</b> · ' +
           Number(x.total).toLocaleString() + ' บ.' +
-          (x.type === 'TRN' ? ' · ผ่านแดน' : ' · ขาเข้า') + (other ? ' (เปลี่ยนระบบ)' : '') + '</button>';
+          (x.type === 'TRN' ? ' · ผ่านแดน' : ' · ขาเข้า') + (other ? ' (เปลี่ยนระบบ)' : '') +
+          '<br><small>' + (mine(x) ? 'ของฉัน' : '⚠ ของ ' + esc(x.by || 'ไม่ระบุชื่อ')) + (lk ? ' · ' + esc(lk) + ' กำลังกรอกอยู่' : '') + '</small></button>';
       }).join('') + '</div>');
     if (!bp) { alert('เปิดหน้าในระบบก่อน แล้วกดบุ๊กมาร์กอีกครั้ง'); return; }
-    it = await new Promise(function (res) {
+    var pick = await new Promise(function (res) {
       bp.onclick = function (e) {
-        var t = e.target.closest ? e.target.closest('[data-k],[data-x]') : null; if (!t) return;
-        bp.remove(); res(t.hasAttribute('data-x') ? null : pending[Number(t.getAttribute('data-k'))]);
+        var t = e.target.closest ? e.target.closest('[data-k],[data-x],[data-who]') : null; if (!t) return;
+        bp.remove(); res(t.hasAttribute('data-x') ? null : t.hasAttribute('data-who') ? 'who' : pending[Number(t.getAttribute('data-k'))]);
       };
     });
-    if (!it) return;
+    if (!pick) return;
+    if (pick === 'who') { askWho(); order(); continue; }
+    var lk = lockedBy(pick);
+    if (lk && !confirm(lk + ' กำลังกรอกใบนี้อยู่ — กรอกแทน?')) continue;
+    if (!lk && !mine(pick) && !confirm('ใบนี้เป็นของ ' + (pick.by || 'ไม่ระบุชื่อ') + ' ไม่ใช่ของ ' + WHO + ' — กรอกแทน?')) continue;
+    it = pick;
   }
   if (it.type !== TYPE) {
     // picked an item of the other system: go there and fill it on the next click
@@ -113,6 +141,18 @@
     return;
   }
   var left = pending.filter(function (x) { return x.type === TYPE; }).length;
+
+  // Hold the item so another PC doesn't fill it at the same time: write a lock, wait, read it back; whoever's lock
+  // stays won. ponytail: last-writer-wins re-read, not a transaction; two clicks within ~1 s can both pass. Use the
+  // REST ETag (if-match) if that ever happens.
+  var tok = WHO + ' ' + RUN;
+  try {
+    if (!(await patch(it.id, { lock: { by: WHO, tok: tok, at: Date.now() } })).ok) throw 0;
+    await sleep(800);
+    var cur = await (await fetch(Q + '/' + it.id + '.json?_=' + Date.now())).json();
+  } catch (e) { alert('ต่อคิวไม่ได้ — เช็กอินเทอร์เน็ต'); return; }
+  if (!cur || cur.status !== 'PENDING') { alert('ใบนี้ไม่อยู่ในคิวแล้ว (มีคนทำไปแล้วหรือถูกลบ) — กดบุ๊กมาร์กใหม่'); return; }
+  if (!cur.lock || cur.lock.tok !== tok) { alert((cur.lock ? cur.lock.by : 'อีกเครื่อง') + ' หยิบใบนี้ไปพร้อมกัน — กดบุ๊กมาร์กใหม่'); return; }
 
   // open this system's Order Form page if another page is showing (same as clicking the menu)
   if (!w && !find(top, 'ordNumSrh')) {
@@ -166,14 +206,29 @@
     }, 60000);
     if (ok) {
       var no = val(formWin(), 'ordNum');
-      await markDone(it.id, no);
+      if (!(await markDone(it.id, no))) {
+        top.__ofStop = true; // the auto run stops here: the next click would fill this item again
+        var bf = banner('บันทึกแล้ว Order Form ' + esc(no) + ' แต่ตัดออกจากคิวไม่ได้ (เน็ต/Firebase มีปัญหา)<br><b>ห้ามกรอกใบนี้ซ้ำ</b>' +
+          (AUTO ? ' · ยังไม่ได้ปริ้นท์ ปริ้นท์เอง' : '') +
+          '<br><button id="__ofretry" style="margin-top:6px;padding:4px 8px">ลองตัดออกจากคิวอีกครั้ง</button>', true);
+        if (bf) bf.querySelector('#__ofretry').onclick = async function () {
+          if (await markDone(it.id, no)) { bf.innerHTML = '✓ ตัดออกจากคิวแล้ว — กดบุ๊กมาร์กเพื่อทำต่อ'; bf.style.background = '#1f6b35'; }
+          else alert('ยังตัดออกจากคิวไม่ได้ — เช็กอินเทอร์เน็ตแล้วลองอีกครั้ง');
+        };
+        else alert('บันทึกแล้ว Order Form ' + no + ' แต่ตัดออกจากคิวไม่ได้ — ห้ามกรอกใบนี้ซ้ำ ลบออกจากคิวในแอปมือถือ');
+        return '';
+      }
       if (AUTO) return no;
-      banner('✓ บันทึกแล้ว ' + it.potLdg + '-' + it.dclNum + '<br>Order Form No ' + no + '<br>คลิกบุ๊กมาร์กสำหรับใบถัดไป').onclick = function () { this.remove(); };
+      var bd = banner('✓ บันทึกแล้ว ' + it.potLdg + '-' + it.dclNum + '<br>Order Form No ' + no + '<br>คลิกบุ๊กมาร์กสำหรับใบถัดไป');
+      if (bd) bd.onclick = function () { this.remove(); };
       return no;
     } else {
       var b = banner('ยังยืนยันไม่ได้ว่าบันทึกสำเร็จ — ใบนี้ยังอยู่ในคิว<br>' +
         '<button id="__ofdone" style="margin-top:6px;padding:4px 8px">บันทึกแล้วจริง — ตัดออกจากคิว</button>', true);
-      if (b) b.querySelector('#__ofdone').onclick = function () { markDone(it.id, ''); b.innerHTML = '✓ ตัดออกจากคิวแล้ว'; b.style.background = '#1f6b35'; };
+      if (b) b.querySelector('#__ofdone').onclick = async function () {
+        if (await markDone(it.id, '')) { b.innerHTML = '✓ ตัดออกจากคิวแล้ว'; b.style.background = '#1f6b35'; }
+        else alert('ตัดออกจากคิวไม่ได้ — เช็กอินเทอร์เน็ตแล้วลองอีกครั้ง');
+      };
       return '';
     }
   }
@@ -289,6 +344,7 @@
         if (e.target.getAttribute('data-stop')) { top.__ofStop = true; b.innerHTML = 'หยุดแล้ว — ใบนี้' + (saving ? 'จะปริ้นท์ให้เมื่อบันทึกเสร็จ' : 'ยังไม่ได้บันทึก') + '<br>กดบุ๊กมาร์กเพื่อทำต่อ'; }
         if (e.target.getAttribute('data-skip')) {
           store('ofSkip', JSON.stringify(skips().concat(it.id))); b.innerHTML = 'ข้ามแล้ว — ไปใบถัดไป…'; top.__ofRun = 0;
+          patch(it.id, { lock: null }); // let someone else take it
           (top.frames['frameset'] || top.frames[2]).location.href = '/' + SYS + '/Ent/' + SYS + 'E4160.jsp'; // drop the unsaved form
           until(function () { var x = find(top, 'ordNumSrh'); return x && x.document.readyState === 'complete' && !formWin(); }, 15000).then(function () { next(true); });
         }

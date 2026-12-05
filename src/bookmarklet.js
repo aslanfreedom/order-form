@@ -102,8 +102,11 @@
     // only my own transit items; someone else's (or an unnamed one) is done with the first bookmark
     pending = pending.filter(function (x) { return x.type === 'TRN' && mine(x) && !lockedBy(x) && skips().indexOf(x.id) < 0; });
     if (!pending.length) {
-      var n = skips().length, b1 = banner('✓ ไม่มีใบผ่านแดนของ ' + esc(WHO) + ' รอในคิว' + (n ? '<br>ข้ามไว้ ' + n + ' ใบ (ยังอยู่ในคิว)' : ''));
-      if (b1) b1.onclick = function () { this.remove(); }; else alert('✓ ไม่มีใบผ่านแดนของ ' + WHO + ' รอในคิว'); return;
+      var n = skips().length, b1 = banner('✓ ไม่มีใบผ่านแดนของ ' + esc(WHO) + ' รอในคิว' + (n ? '<br>ข้ามไว้ ' + n + ' ใบ (ยังอยู่ในคิว)' : '') +
+        '<br><button data-r="1" style="margin-top:6px;padding:4px 8px">รีเฟรชคิว</button>');
+      // refresh = run again; skipped items stay skipped until the next fresh click
+      if (b1) b1.onclick = function (e) { this.remove(); if (e.target.getAttribute('data-r')) next(true); };
+      else alert('✓ ไม่มีใบผ่านแดนของ ' + WHO + ' รอในคิว'); return;
     }
     it = pending[0];
   }

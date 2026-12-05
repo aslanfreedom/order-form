@@ -37,9 +37,14 @@ simplest change, surgical edits, verify.
   Updated, confirmed, marked DONE, printed (search → print dialog → PRN), then `bm.js` re-injects itself for
   the next item. Warnings stop and wait (fix + Update, or skip). `window.__OFDRY=1` = dry run (no Update/Print).
 
+- Shared queue, owners: the phone requires a name (cfg.who) and tags each item `by`. bm.js keeps the PC user's
+  name in localStorage `ofWho` (asked on first click, "เปลี่ยนชื่อ" in the picker). Someone else's or an unnamed
+  item needs a confirm; the auto run takes only the user's own items. Before filling, bm.js writes
+  `lock: {by, tok, at}` and reads it back (another PC's lock holds for 10 min); markDone/skip clear it.
+
 ## Testing
 - `node test.js && node test_dcl.js` — logic tests (must print 0 FAIL).
-- `python3 tools/mock_tms/s1.py` (and s2.py fix|stop|manual|onload, s3.py) — runs `bm.js` end to end against a
+- `python3 tools/mock_tms/s1.py` (and s2.py fix|stop|manual|onload, s3.py, s4.py auto|manual) — runs `bm.js` end to end against a
   mock of the e-Transition pages and the queue (Playwright). Run `node build.js` first.
 - `tools/ocr/app_test.py <photos>` — runs the real phone page headless with local Tesseract
   (`npm i tesseract.js@5 @tesseract.js-data/eng`); prints the fields read per photo.

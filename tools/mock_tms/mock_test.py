@@ -32,8 +32,8 @@ SEARCH = """<html><body><form><input name="ordNumSrh"><input type="button" name=
 def handler(route):
     u = route.request.url; pu = up.urlparse(u); qs = dict(up.parse_qsl(pu.query))
     if u.startswith(DB):
-        if route.request.method == 'GET': return route.fulfill(body=json.dumps(Q), content_type='application/json')
         m = re.search(r'/items/([^/.]+)\.json', u)
+        if route.request.method == 'GET': return route.fulfill(body=json.dumps(Q[m.group(1)] if m else Q), content_type='application/json')
         Q[m.group(1)].update(json.loads(route.request.post_data)); LOG.append(('PATCH', m.group(1), Q[m.group(1)]['status'], Q[m.group(1)].get('ordNum')))
         return route.fulfill(body='{}', content_type='application/json')
     if 'bm-test.js' in u: return route.fulfill(body=BM, content_type='application/javascript; charset=utf-8')
@@ -60,8 +60,8 @@ def handler(route):
         return route.fulfill(body='<table><tr><td>07 . 52 ค่าผ่านแดน</td></tr><tr><td>11 . 01 ค่าธรรมเนียม 5</td></tr><tr><td>11 . 02 ค่าธรรมเนียม 70</td></tr></table>', content_type='text/html; charset=utf-8')
     return route.fulfill(status=404, body='')
 
-def item(i, typ, dcl, tax, total, lines):
-    Q['k%02d' % i] = dict(created='x', type=typ, potLdg=dcl[:4], dclNum=dcl[4:], taxId=tax, branch='000000', total=total, status='PENDING',
+def item(i, typ, dcl, tax, total, lines, by='T'):
+    Q['k%02d' % i] = dict(created='x', by=by, type=typ, potLdg=dcl[:4], dclNum=dcl[4:], taxId=tax, branch='000000', total=total, status='PENDING',
         lines=[dict(mai=m, sub=s, units=u, price=p, amt=u * p) for m, s, u, p in lines])
 
 def run(flags, wait_s, actions=None):
@@ -70,7 +70,7 @@ def run(flags, wait_s, actions=None):
         pg = ctx.new_page(); pg.on('dialog', lambda d: (LOG.append(('DIALOG', d.message)), d.dismiss()))
         pg.on('pageerror', lambda e: LOG.append(('ERR', str(e)[:200])))
         pg.goto('https://portal.customs.net/TMS/indexFrame.jsp'); time.sleep(0.5)
-        pg.evaluate("(f) => { Object.assign(window, f); var s=document.createElement('script'); s.src='https://aslanfreedom.github.io/order-form/bm-test.js?1'; document.documentElement.appendChild(s); }", dict(flags, __OFQ=DB))
+        pg.evaluate("(f) => { localStorage.setItem('ofWho', f.WHO); delete f.WHO; Object.assign(window, f); var s=document.createElement('script'); s.src='https://aslanfreedom.github.io/order-form/bm-test.js?1'; document.documentElement.appendChild(s); }", dict(dict(WHO='T'), **flags, __OFQ=DB))
         t0 = time.time(); banners = []
         while time.time() - t0 < wait_s:
             time.sleep(0.5)

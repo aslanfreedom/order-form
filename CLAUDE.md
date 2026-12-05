@@ -31,9 +31,10 @@ simplest change, surgical edits, verify.
   Ambiguous totals show choices, truck first.
 
 ## Bookmarks
-- "กรอกใบสั่งเก็บ": picker → fills the form → the user checks and presses Update; on save it confirms the
-  Order Form No and marks the item DONE.
-- "กรอก+ปริ้นท์ ผ่านแดน" (`window.__OFAUTO=1`, TMS only): transit items one by one; a fill with no warnings is
+- "Order Form ขาเข้า" (was "กรอกใบสั่งเก็บ"; works in both systems): picker → fills the form → a fill with no warnings is Updated by itself after 1.5 s (cancel
+  button); with warnings the user fixes and presses Update. On save it confirms the Order Form No and marks the
+  item DONE. No printing.
+- "Order Form ผ่านแดน" (was "กรอก+ปริ้นท์ ผ่านแดน"; `window.__OFAUTO=1`, TMS only): transit items one by one; a fill with no warnings is
   Updated, confirmed, marked DONE, printed (search → print dialog → PRN), then `bm.js` re-injects itself for
   the next item. Warnings stop and wait (fix + Update, or skip). `window.__OFDRY=1` = dry run (no Update/Print).
 
@@ -44,7 +45,7 @@ simplest change, surgical edits, verify.
 
 ## Testing
 - `node test.js && node test_dcl.js` — logic tests (must print 0 FAIL).
-- `python3 tools/mock_tms/s1.py` (and s2.py fix|stop|manual|onload, s3.py, s4.py auto|manual, s5.py) — runs `bm.js` end to end against a
+- `python3 tools/mock_tms/s1.py` (and s2.py fix|stop|manual|onload, s3.py, s4.py auto|manual, s5.py, s6.py clean|warn|cancel) — runs `bm.js` end to end against a
   mock of the e-Transition pages and the queue (Playwright). Run `node build.js` first.
 - `tools/ocr/app_test.py <photos>` — runs the real phone page headless with local Tesseract
   (`npm i tesseract.js@5 @tesseract.js-data/eng`); prints the fields read per photo.

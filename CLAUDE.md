@@ -49,7 +49,7 @@ simplest change, surgical edits, verify.
 - `python3 tools/mock_tms/s1.py` (and s2.py fix|stop|manual|onload, s3.py, s4.py auto|manual, s5.py, s6.py clean|warn|cancel) — runs `bm.js` end to end against a
   mock of the e-Transition pages and the queue (Playwright). Run `node build.js` first.
 - `tools/ocr/app_test.py <photos>` — runs the real phone page headless with local Tesseract
-  (`npm i tesseract.js@5 @tesseract.js-data/eng`); prints the fields read per photo.
+  (`npm i --no-save tesseract.js@5 @tesseract.js-data/eng @zxing/library@0.21.3`, all in one command: npm drops unsaved packages it is not given); prints the fields read per photo.
 - Real systems: only reachable from the office network (Windows work PC). Never press Update on real forms
   while testing, and don't touch real queue items. For risky changes, ship as a beta file first
   (`beta.html` / `bm-beta.js`), test, then promote.

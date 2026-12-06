@@ -10,6 +10,8 @@ def handler(route):
     if m: return route.fulfill(path=NM + 'tesseract.js/dist/' + m.group(1))
     m = re.search(r'tesseract\.js-core@[^/]+/([^?]+)', u)
     if m: return route.fulfill(path=NM + 'tesseract.js-core/' + m.group(1))
+    m = re.search(r'@zxing/library@[^/]+/([^?]+)', u)
+    if m: return route.fulfill(path=NM + '@zxing/library/' + m.group(1))
     if 'traineddata' in u: return route.fulfill(path=NM + '@tesseract.js-data/eng/4.0.0/eng.traineddata.gz')
     if u.startswith('https://aslanfreedom.github.io/order-form/'):
         f = u.split('/order-form/')[1].split('?')[0].split('#')[0] or 'index.html'
@@ -25,7 +27,7 @@ with sync_playwright() as pw:
     for img in sys.argv[1:]:
         t0 = time.time()
         pg.set_input_files('#fileLib', img)
-        pg.wait_for_function("() => { const m = document.getElementById('msg').textContent; return m && !/กำลัง|หาเลข/.test(m) }", timeout=300000)
+        pg.wait_for_function("() => { const m = document.getElementById('msg').textContent; return m && !/กำลัง|หาเลข|ลองหมุน/.test(m) }", timeout=300000)
         print(pg.evaluate("JSON.stringify(Object.keys(window.__votes||{}).length)"))
         import base64
         d = pg.evaluate("document.getElementById('dclCrop').src")

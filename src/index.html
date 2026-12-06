@@ -113,6 +113,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script>
 /*LOGIC*/
 </script>
@@ -307,7 +308,31 @@ async function ocrPass(src, ps) {
 // [page-seg mode, top fraction of photo, width to scale to]. Tried in order until every field is found;
 // different framings/distances need different settings (tested on real phone photos). Last one reads the whole page.
 var PASSES = [['11', 0.5, 1500], ['3', 0.5, 1200], ['11', 0.5, 2400], ['3', 0.6, 1000], ['11', 0.6, 1000], ['12', 0.5, 2400], ['11', 1, 1500]];
-async function readPhoto(src, maxPasses) {
+// The declaration no. is often also printed as a Code 128 barcode (transit forms: top right, number in grey below
+// it that OCR can't read). A barcode read is exact, so it wins when its text is a valid declaration no. The reader
+// needs a crop about half the page wide that holds the whole barcode, and on phone photos only some scales work,
+// so overlapping bands of the right and left part of the page are tried, top to bottom, at two sizes (tested on a
+// real photo: only 2 of 75 bands/sizes read it). ponytail: brute-force band search, ~56 decodes; locate the
+// barcode first if this gets slow. No ZXing (CDN failed) or no hit: the OCR below does it as before.
+function readBarcode(src) {
+  if (typeof ZXing === 'undefined') return null;
+  var hints = new Map(), rd = new ZXing.MultiFormatReader();
+  hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.CODE_128]);
+  rd.setHints(hints);
+  for (var y0 = 0; y0 < 0.8; y0 += 0.0625) for (var x0 of [0.4, 0]) for (var cap of [1000, 1500]) {
+    var sw = src.width * 0.6, sh = src.height * 0.25, sc = Math.min(1.5, cap / sw), c = document.createElement('canvas');
+    c.width = Math.round(sw * sc); c.height = Math.round(sh * sc);
+    c.getContext('2d').drawImage(src, src.width * x0, src.height * y0, sw, sh, 0, 0, c.width, c.height);
+    try {
+      var t = rd.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(c)))).getText();
+      var q = parseDeclaration(t.replace(/[^A-Za-z0-9]/g, ''));
+      if (q.potLdg && q.dclScore >= 7) return { p: { potLdg: q.potLdg, dclNum: q.dclNum, dclScore: 99 }, crop: c };
+    } catch (e) {} // NotFoundException: no barcode in this band
+  }
+  return null;
+}
+async function readPhoto(src, maxPasses, known) {
   var p = { potLdg: '', dclNum: '', dclScore: -99, taxId: '', branch: '' }, dclBox = null, dclWordBox = null, taxBox = null, dclReads = [];
   for (var i = 0; i < Math.min(PASSES.length, maxPasses || 99); i++) {
     var r = await ocrPass(src, PASSES[i]), q = r.q;
@@ -316,8 +341,8 @@ async function readPhoto(src, maxPasses) {
     if (q.taxId && (!p.taxId || taxRank(q) > taxRank(p))) { p.taxId = q.taxId; p.branch = taxIdValid(q.taxId) ? q.branch : ''; taxBox = r.taxBox; }
     // branch has no checksum: only trust one read on the same line as a valid tax ID
     if (!p.branch && q.branch && taxIdValid(q.taxId) && q.taxId === p.taxId) p.branch = q.branch;
-    var trn = p.potLdg && typeFromDcl(p.dclNum) === 'TRN'; // transit: branch is always 000000
-    if (p.dclScore >= 9 && taxIdValid(p.taxId) && (p.branch || trn)) break;
+    var dp = known || p, trn = dp.potLdg && typeFromDcl(dp.dclNum) === 'TRN'; // transit: branch is always 000000
+    if (dp.dclScore >= 9 && taxIdValid(p.taxId) && (p.branch || trn)) break;
     msg('กำลังอ่านรูป… รอบ ' + (i + 2));
   }
   return { p: p, dclBox: dclBox, dclWordBox: dclWordBox, taxBox: taxBox, dclReads: dclReads };
@@ -406,12 +431,14 @@ async function runOcr(file) {
       if (q.taxId && (!best.tax || taxRank(q) > taxRank(best.tax.p))) best.tax = { p: q, box: r.taxBox, src: from };
     };
     var done = function () { return best.dcl && best.tax && taxIdValid(best.tax.p.taxId); };
-    take(await readPhoto(img), img);
+    var bc = readBarcode(img);
+    if (bc) best.dcl = { p: bc.p, box: null, src: img, reads: [bc.p], crop: bc.crop };
+    take(await readPhoto(img, 0, bc && bc.p), img);
     if (!best.dcl) { var edge = await readEdges(img); if (edge) take({ p: edge.p, dclBox: edge.dclBox, dclWordBox: edge.dclWordBox }, edge.dclSrc); }
     for (var deg of [90, 270, 180]) {
       if (done()) break;
       msg('ลองหมุนรูป…');
-      var rs = rotated(img, deg), rr = await readPhoto(rs, 3);
+      var rs = rotated(img, deg), rr = await readPhoto(rs, 3, bc && bc.p);
       take(rr, rs);
       if (!best.dcl && taxIdValid(rr.p.taxId)) { var edge2 = await readEdges(rs); if (edge2) take({ p: edge2.p, dclBox: edge2.dclBox, dclWordBox: edge2.dclWordBox }, edge2.dclSrc); }
     }
@@ -420,6 +447,7 @@ async function runOcr(file) {
     if (best.dcl) { res.p.potLdg = best.dcl.p.potLdg; res.p.dclNum = best.dcl.p.dclNum; res.p.dclScore = best.dcl.p.dclScore; res.dclBox = best.dcl.box; res.dclWordBox = best.dcl.wbox; dclSrc = best.dcl.src; res.dclReads = best.dcl.reads; }
     if (best.tax) { res.p.taxId = best.tax.p.taxId; res.p.branch = taxIdValid(best.tax.p.taxId) ? best.tax.p.branch : ''; res.taxBox = best.tax.box; src = best.tax.src; }
     var p = res.p;
+    if (best.dcl && best.dcl.crop) showCrop('dclCrop', best.dcl.crop); // read from the barcode: show it
     if (p.potLdg && res.dclBox) {
       // zoomed re-read: keep the number most reads agree on; flag it if they disagree
       showCrop('dclCrop', crop(dclSrc, res.dclWordBox || res.dclBox, res.dclWordBox ? 0.25 : 0.4));

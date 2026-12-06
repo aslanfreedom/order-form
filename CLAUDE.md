@@ -18,6 +18,7 @@ simplest change, surgical edits, verify.
 - Hosting: GitHub Pages (https://aslanfreedom.github.io/order-form/), deploys ~1 min after push to main.
 - Queue: Firebase Realtime Database (project mdh-order-form, free Spark plan), REST, secret path
   `/q_<key>/items`. The key comes from the app link's `#k=` hash. **Never commit or print the key.**
+  Daily tidy (phone app, on every load): DONE items finished before local midnight are deleted; PENDING stay.
 
 ## Business rules (from the user)
 - Declaration no.: letter + 3 digits + type digit + YY + MM + 5 digits. 5th char: 0 = import (e-Import),

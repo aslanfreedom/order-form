@@ -646,10 +646,12 @@ $('save').onclick = async function () {
 async function loadList() {
   if (!cfg.db || !cfg.key) { showSettings(true); return; }
   try {
-    var items = await allItems(), weekAgo = Date.now() - 7 * 864e5;
-    // tidy: drop finished items older than 7 days
-    items.filter(function (x) { return x.status === 'DONE' && Number(x.id) < weekAgo; })
-         .forEach(function (x) { api('/' + x.id, { method: 'DELETE' }); });
+    var items = await allItems(), today = new Date().setHours(0, 0, 0, 0);
+    // daily tidy: items finished before today's midnight (phone time) are deleted; waiting items stay until done.
+    // Runs whenever the app opens or refreshes (no server timer on the free plan), so the first open each day does it.
+    var stale = function (x) { return x.status === 'DONE' && (Date.parse(x.doneAt) || Number(x.id)) < today; };
+    items.filter(stale).forEach(function (x) { api('/' + x.id, { method: 'DELETE' }); });
+    items = items.filter(function (x) { return !stale(x); });
     $('list').innerHTML = items.slice(0, 40).map(function (r) {
       var btn = r.status === 'DONE'
         ? '<button class="small" onclick="act(\'' + r.id + '\',\'PENDING\')">คิวใหม่</button>'

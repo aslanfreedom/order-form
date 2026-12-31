@@ -23,7 +23,7 @@ simplest change, surgical edits, verify.
 ## Business rules (from the user)
 - Declaration no.: letter + 3 digits + type digit + YY + MM + 5 digits. 5th char: 0 = import (e-Import),
   2 = transit (e-Transition). Printed with or without hyphens (e.g. A004-0-6912-15823). A letter draft no.
-  (QHCG001008181, DWJO…) can sit in the box and must be ignored; the real no. may be printed sideways on the edge.
+  (QHCG000000001, DWJO…) can sit in the box and must be ignored; the real no. may be printed sideways on the edge.
 - Company = 13-digit tax ID + 6-digit branch. Printed branch is the trailing digits: pad left to 6
   (70 → 000070, 0006 → 000006). Transit branch is always 000000. Prefer the importer's tax ID (has a branch;
   company IDs start with 0) over others such as the broker's card no. (บัตรผ่านพิธีการ, a personal ID).

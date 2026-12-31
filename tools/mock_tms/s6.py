@@ -2,7 +2,7 @@
 # "cancel" = the cancel button stops the Update
 import os, sys; exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mock_test.py')).read())
 case = sys.argv[1] if sys.argv[1:] else 'clean'
-item(1, 'TRN', 'A0022691200001', '1409903085219' if case == 'warn' else '0105539107526', 570, [('07','52',1,500),('11','02',1,70)])
+item(1, 'TRN', 'A0022691200001', '1999900000552' if case == 'warn' else '0999900000228', 570, [('07','52',1,500),('11','02',1,70)])
 done = []
 def act(pg, bt):
     if case == 'cancel' and 'กำลังกด Update' in bt and not done:

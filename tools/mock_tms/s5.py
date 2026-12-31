@@ -8,8 +8,8 @@ def handler(route):
     if r.method == 'PATCH' and FAIL and '"DONE"' in (r.post_data or ''):
         FAIL.pop(); LOG.append(('503',)); return route.fulfill(status=503, body='{"error":"x"}', content_type='application/json')
     return _h(route)
-item(1, 'TRN', 'A0022691200001', '0105539107526', 570, [('07','52',1,500),('11','02',1,70)])
-item(2, 'TRN', 'A0022691200002', '0105539107526', 505, [('07','52',1,500),('11','01',1,5)])
+item(1, 'TRN', 'A0022691200001', '0999900000228', 570, [('07','52',1,500),('11','02',1,70)])
+item(2, 'TRN', 'A0022691200002', '0999900000228', 505, [('07','52',1,500),('11','01',1,5)])
 clicked = []
 def act(pg, bt):
     if 'ตัดออกจากคิวไม่ได้' in bt and not clicked:

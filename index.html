@@ -91,7 +91,7 @@
   <div id="msg"></div>
 
   <label>เลขใบขน <span id="typeBadge"></span></label>
-  <input id="dcl" placeholder="A012-06910-12248" autocapitalize="characters">
+  <input id="dcl" placeholder="A012-06910-12345" autocapitalize="characters">
   <img id="dclCrop" class="crop" alt="">
   <div class="row">
     <div><label>เลขผู้เสียภาษี</label><input id="tax" inputmode="numeric" maxlength="13"><img id="taxCrop" class="crop" alt=""></div>
@@ -165,8 +165,8 @@ function digits(s) {
 
 // ---- declaration number ----
 // Letter + 3 digits + type (0 import, 1 export, 2 transit) + YY (Buddhist year) + MM + 5-digit running no.
-// e.g. A012-06910-12248 = A·012·0·69·10·12248. Printed with or without hyphens. OCR may misread or drop the
-// hyphens, misread/drop the letter, or split it over two lines; the draft no. nearby (letters, e.g. DWJO000023168)
+// e.g. A012-06910-12345 = A·012·0·69·10·12345. Printed with or without hyphens. OCR may misread or drop the
+// hyphens, misread/drop the letter, or split it over two lines; the draft no. nearby (letters, e.g. DWJO000000001)
 // is unrelated. Candidates are scored on that structure (type digit, recent year and month) so stray numbers lose.
 var DLIKE = { O: '0', Q: '0', D: '0', U: '0', I: '1', L: '1', '|': '1', '!': '1', Z: '2', S: '5', $: '5', B: '8', G: '6' };
 var DSEP = /[\s\-–—_.,:;~='"`]/;
@@ -273,7 +273,7 @@ function normBranch(b) {
   return b;
 }
 
-// Split "A012-06910-12248" / "A0120691012248" typed by hand
+// Split "A012-06910-12345" / "A0120691012345" typed by hand
 function splitDclNo(s) {
   var c = String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   var m = c.match(/^([A-Z]\d{3})(\d{10})$/);

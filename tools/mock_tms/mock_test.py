@@ -8,6 +8,7 @@ DB = 'https://mdh-order-form-default-rtdb.asia-southeast1.firebasedatabase.app/q
 Q = {}
 LOG = []
 ORD = [1000]
+PRNX = ''  # extra script for the small print window (s7.py)
 
 FORM = """<html><body><form name="frmE4160">
 <input name="potLdg" value="%(pot)s"><input name="dclNum" value="%(dcl)s">
@@ -51,7 +52,7 @@ def handler(route):
     if p == '/TMS/Ent/prn.jsp':
         return route.fulfill(body='<frameset rows="*"><frame src="/TMS/Ent/prnf.jsp?ord=%s"></frameset>' % qs['ord'], content_type='text/html; charset=utf-8')
     if p == '/TMS/Ent/prnf.jsp':
-        return route.fulfill(body='<html><body><input name="ordNum" value="%s"><input type="button" name="PRN" value="Print" onclick="window.open(\'/TMS/REP8040Servlet?ord=%s\',\'r\')"></body></html>' % (qs['ord'], qs['ord']), content_type='text/html; charset=utf-8')
+        return route.fulfill(body='<html><body><input name="ordNum" value="%s"><input type="button" name="PRN" value="Print" onclick="window.open(\'/TMS/REP8040Servlet?ord=%s\',\'r\')"><script>%s</script></body></html>' % (qs['ord'], qs['ord'], PRNX), content_type='text/html; charset=utf-8')
     if p == '/TMS/REP8040Servlet':
         LOG.append(('PRINT', qs['ord']))
         return route.fulfill(body='<html><body>report<img src="/slow.png"><script>window.print()</script></body></html>', content_type='text/html; charset=utf-8')

@@ -282,21 +282,39 @@
     }, 15000))) return 'หาแถวที่มีรูปเครื่องปริ้นท์ไม่เจอ';
     var hw = td.ownerDocument.defaultView, pf = null;
     td.click();
+    // the window must show this very order; `why` says what it was still waiting for if it never gets there
+    var why = '', t0 = Date.now();
     if (!(await until(function () {
-      var p = hw.popupWindow; if (!p || p.closed) return false;
-      pf = p.frames[0];
-      return pf && pf.document.readyState === 'complete' && val(pf, 'ordNum') === ord && pf.document.getElementsByName('PRN')[0];
-    }, 15000))) return 'หน้าต่างปริ้นท์ไม่ขึ้น';
+      var p = hw.popupWindow; why = 'หน้าต่างปริ้นท์ไม่ขึ้น'; if (!p || p.closed) return false;
+      pf = find(p, 'PRN'); why = 'ไม่เจอปุ่ม Print ในหน้าต่างปริ้นท์'; if (!pf) return false;
+      var n = val(pf, 'ordNum').trim(); why = 'เลขในหน้าต่างปริ้นท์ไม่ตรง (เห็น "' + n + '")'; if (n !== ord.trim()) return false;
+      // a page that never finishes loading (one stuck file) still gets its button pressed after 8 s
+      return pf.document.readyState === 'complete' || Date.now() - t0 > 8000;
+    }, 20000))) return why;
     if (window.__OFDRY) { hw.popupWindow.close(); return 'ทดสอบ: ไม่ได้กด Print'; }
     var dlg = hw.popupWindow, rpt = null, op = pf.open;
-    pf.open = function () { rpt = op.apply(pf, arguments); return rpt; };
-    var closeAll = function () { try { if (rpt && !rpt.closed) rpt.close(); } catch (e) {} try { if (dlg && !dlg.closed) dlg.close(); } catch (e) {} };
+    // report window refused (popup blocker): load the report in a hidden frame of the print window instead
+    var fr = null;
+    pf.open = function (url, name) {
+      rpt = op.apply(pf, arguments);
+      if (!rpt) {
+        fr = pf.document.createElement('iframe');
+        fr.name = name && name[0] !== '_' ? name : '__ofrpt';
+        fr.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;border:0;opacity:0';
+        pf.document.body.appendChild(fr);
+        rpt = fr.contentWindow;
+        if (url) rpt.location.href = new URL(url, pf.location.href).href;
+      }
+      return rpt;
+    };
+    var closeAll = function () { try { if (fr) fr.remove(); } catch (e) {} try { if (rpt && !rpt.closed) rpt.close(); } catch (e) {} try { if (dlg && !dlg.closed) dlg.close(); } catch (e) {} };
     pf.document.getElementsByName('PRN')[0].click();
     // the report page calls print() as it loads: wrap it to close the windows once the print dialog is done
-    var wrapped = false, called = false;
+    var wrapped = false, called = false, shown = false;
     for (var k = 0; k < 750; k++) {
       try {
         if (rpt && !rpt.closed && /REP8040Servlet/.test(rpt.location.pathname)) {
+          shown = true;
           if (rpt.document.readyState !== 'complete') {
             var pr = rpt.print;
             rpt.print = function () { called = true; pr.call(rpt); setTimeout(closeAll, 1000); };
@@ -307,6 +325,7 @@
       } catch (e) {}
       await sleep(40);
     }
+    if (!shown && !(rpt && rpt.closed)) return 'กด Print แล้วแต่หน้าใบสั่งเก็บไม่ขึ้น';
     // wait until the report window is gone (printed and closed) before going on, at most 2 minutes. If the page
     // printed before the hook (its print() blocks loading, so it is done once the page is complete), close it here.
     if (wrapped) {
